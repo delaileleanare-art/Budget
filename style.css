@@ -1,0 +1,9 @@
+/* Keep form text at 16px on phones so iOS Safari does not zoom in on focus. */
+@media (max-width: 640px) {
+  input, select, textarea { font-size: 16px !important; }
+}
+
+/* Comfortable tap targets on touch screens. */
+@media (pointer: coarse) {
+  button, select, input[type="date"], input[type="month"] { min-height: 40px; }
+}

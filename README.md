@@ -1,0 +1,48 @@
+# Budget · Fiji
+
+A mobile-first budgeting app for Fijians: track income, spending, savings and
+wallet balances (M-PAiSA, MyCash, banks) in Fijian dollars.
+
+## Features
+
+- **This month** summary: money in, spent, saved and left to spend
+- **Income** entries by source (wages, business, remittance, farming/fishing, family support…)
+- **Expenses** by category, with filters, CSV and PDF export and charts
+- **Monthly budgets** per category, with progress bars that turn amber at 80% and red when over
+- **Pay calculator** with FNPF 8% deduction
+- **Savings** and wallet/bank balances
+- **Sign-in and cloud backup** (optional) with Supabase, so a budget follows you across phones
+
+## Running it
+
+It's a static site, so open `index.html` or serve the folder:
+
+```sh
+npx serve .
+```
+
+With no Supabase settings the app keeps everything on the device (browser storage).
+
+## Turning on sign-in and cloud backup
+
+1. Create a Supabase project.
+2. Run `supabase/migrations/20261217000000_core_budget.sql` in the SQL editor
+   (or `supabase db push`). It creates the tables and Row Level Security
+   policies so each person can only see their own data.
+3. In **Authentication → URL Configuration**, set the Site URL to where the app is hosted.
+4. Put the project URL and publishable key in `config.js`.
+
+When someone signs in for the first time, whatever is already on their phone is
+uploaded to their account. Signing out removes their data from the device,
+which matters on shared phones.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `index.html` | Layout (Tailwind via CDN) |
+| `main.js` | Budget logic, stored in `localStorage` |
+| `cloud.js` | Supabase sign-in and two-way sync of `localStorage` data |
+| `auth-ui.js` | Sign-in dialog, account button, sync status |
+| `config.js` | Supabase URL and publishable key |
+| `supabase/migrations/` | Database schema |
