@@ -42,7 +42,7 @@ const exportCSV     = document.getElementById("exportCSV");
 // Income calculator refs
 const incomeForm     = document.getElementById("incomeForm");
 const hourlyRate     = document.getElementById("hourlyRate");
-const hoursPerDay    = document.getElementById("hoursPerDay");
+const hoursPerDay    = document.getElementById("periodHours"); // hours each pay period
 const payPeriod      = document.getElementById("payPeriod");
 const actualPayInput = document.getElementById("actualPay");
 const paySummary     = document.getElementById("paySummarySection");
@@ -222,18 +222,18 @@ function renderCategories() {
   categoryList.innerHTML = (showIncome ? incomeCats : cats)
     .map(
       (c) => `
-    <li class="flex items-center justify-between gap-2 rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5">
+    <li class="flex items-center justify-between gap-2 rounded-xl bg-slate-800 border border-slate-700 px-3 py-2">
       <span class="flex-1 truncate">${escHtml(c)}</span>
       ${showIncome ? "" : `
       <label class="flex items-center gap-1 text-xs text-slate-400">
         <span class="hidden sm:inline">Budget</span>
         <input type="number" min="0" step="1" inputmode="decimal" placeholder="—"
           data-cat="${escHtml(c)}" value="${budgets[c] ?? ""}"
-          class="cat-budget w-24 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-right text-slate-100" />
+          class="cat-budget field !w-24 !py-1 !px-2 text-right money" />
       </label>`}
-      <button data-cat="${escHtml(c)}"
-        class="remove-cat text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-2 py-0.5 rounded-lg">
-        Remove
+      <button data-cat="${escHtml(c)}" aria-label="Remove ${escHtml(c)}"
+        class="remove-cat iconbtn !w-8 !h-8 !bg-transparent !border-transparent hover:!bg-rose-500/10 text-slate-400 hover:text-rose-400">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </li>`
     )
@@ -268,46 +268,101 @@ function render() {
   const filtered = getFiltered().filter((e) => e.category !== "Savings");
 
   // Totals
-  const gSum = all.reduce((s, e) => s + e.amount, 0);
-  const fSum = filtered.reduce((s, e) => s + e.amount, 0);
-  globalTotal.textContent = fmt(gSum);
-  filterTotal.textContent = fmt(fSum);
+  const gSum = all.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
+  const fSum = filtered.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
+  Motion.money(globalTotal, gSum, fmt);
+  Motion.money(filterTotal, fSum, fmt);
 
   // Table rows
   if (filtered.length === 0) {
-    expenseBody.innerHTML = `
-      <tr>
-        <td colspan="5" class="px-4 py-6 text-center text-slate-400">
-          No expenses match your current filter.
-        </td>
-      </tr>`;
+    expenseBody.innerHTML = emptyRow(5, all.length
+      ? "No expenses match your current filter."
+      : "No expenses yet. Add your first one above.");
   } else {
     expenseBody.innerHTML = filtered
       .sort((a, b) => (b.date > a.date ? 1 : -1))
       .map(
         (e) => `
-      <tr class="border-t border-slate-800 hover:bg-slate-800/30">
-        <td class="px-4 py-2">${e.date}</td>
-        <td class="px-4 py-2">${escHtml(e.description)}</td>
-        <td class="px-4 py-2 hidden sm:table-cell">${escHtml(e.category)}</td>
-        <td class="px-4 py-2 text-right">${fmt(e.amount)}</td>
-        <td class="px-4 py-2 text-right">
-          <button data-id="${e.id}"
-            class="del-btn text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-3 py-1 rounded-lg">
-            Delete
-          </button>
-        </td>
+      <tr class="border-t border-slate-800" data-row-id="${e.id}">
+        <td class="px-4 py-2.5 whitespace-nowrap text-slate-400 hidden sm:table-cell">${fmtDate(e.date)}</td>
+        <td class="px-4 py-2.5"><div class="rowmain">${catAvatar(e.category)}<div>${escHtml(e.description)}
+          <span class="sm:hidden block text-xs text-slate-400">${escHtml(e.category)} · ${fmtDate(e.date)}</span></div></div></td>
+        <td class="px-4 py-2.5 hidden sm:table-cell"><span class="chip">${escHtml(e.category)}</span></td>
+        <td class="px-4 py-2.5 text-right money font-semibold whitespace-nowrap">${fmt(e.amount)}</td>
+        <td class="px-2 py-2.5 text-right">${delBtn("del-btn", "data-id", e.id)}</td>
       </tr>`
       )
       .join("");
+    Motion.revealNew(expenseBody);
   }
 
   renderCharts(filtered);
+  renderPeriod();
   renderIncome();
   renderMonthSummary();
   renderSavings();
   renderAllAccounts();
   refreshPaySummary();
+}
+
+/** Short local date, e.g. "Tue 17 Dec". */
+function fmtDate(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString("en-FJ", { weekday: "short", day: "numeric", month: "short" });
+}
+
+/** Empty-state table row. */
+function emptyRow(cols, text) {
+  return `<tr><td colspan="${cols}" class="px-4 py-8 text-center text-sm text-slate-400">${escHtml(text)}</td></tr>`;
+}
+
+/** Round icon delete button for list rows. */
+function delBtn(cls, attr, id) {
+  return `<button ${attr}="${id}" aria-label="Delete"
+    class="${cls} iconbtn !w-8 !h-8 !bg-transparent !border-transparent hover:!bg-rose-500/10 text-slate-400 hover:text-rose-400">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+  </button>`;
+}
+
+/**
+ * Delete an entry with a slide-out, then offer Undo.
+ * loadFn/saveFn read and write the list the entry lives in.
+ */
+function deleteWithUndo(btn, id, loadFn, saveFn, label) {
+  const row = btn.closest("tr");
+  Motion.leave(row, () => {
+    const list = loadFn();
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx < 0) return render();
+    const [removed] = list.splice(idx, 1);
+    saveFn(list);
+    render();
+    Motion.toast(`${label} deleted`, {
+      action: "Undo",
+      onAction: () => {
+        const again = loadFn();
+        again.push(removed);
+        saveFn(again);
+        Motion.markNew(removed.id);
+        render();
+      },
+    });
+  });
+}
+
+/** After a successful add: highlight the new row, tick the button, show a toast. */
+function afterAdd(form, entry, label, loadFn, saveFn) {
+  Motion.markNew(entry.id);
+  Motion.success(form);
+  Motion.toast(`${label} added · ${fmt(entry.amount)}`, {
+    action: "Undo",
+    onAction: () => {
+      saveFn(loadFn().filter((x) => x.id !== entry.id));
+      render();
+    },
+  });
 }
 
 function escHtml(s) {
@@ -324,15 +379,19 @@ addForm.addEventListener("submit", (e) => {
   const date   = addDate.value;
   const cat    = addCategory.value;
 
-  if (!desc || !amount || !date) return alert("Please fill in all fields.");
+  if (!desc || !(amount > 0) || !date)
+    return Motion.invalid(addForm, [!(amount > 0) && addAmount, !desc && addDesc, !date && addDate]);
 
+  const entry = { id: genId(), description: desc, amount, date, category: cat };
   const expenses = load();
-  expenses.push({ id: genId(), description: desc, amount, date, category: cat });
+  expenses.push(entry);
   save(expenses);
 
   addForm.reset();
+  addCategory.value = cat; // keep the category picked, people often add several in a row
   // Default date to today after reset
   addDate.value = todayStr();
+  afterAdd(addForm, entry, "Expense", load, save);
   render();
 });
 
@@ -340,22 +399,15 @@ addForm.addEventListener("submit", (e) => {
 expenseBody.addEventListener("click", (e) => {
   const btn = e.target.closest(".del-btn");
   if (!btn) return;
-  const id = btn.dataset.id;
-  save(load().filter((x) => x.id !== id));
-  render();
+  deleteWithUndo(btn, btn.dataset.id, load, save, "Expense");
 });
 
 // ── Income CRUD ───────────────────────────────
 function renderIncome() {
   const all = loadIncomeEntries();
-  incomeTotalEl.textContent = fmt(all.reduce((s, e) => s + e.amount, 0));
+  Motion.money(incomeTotalEl, all.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0), fmt);
   if (all.length === 0) {
-    incomeBody.innerHTML = `
-      <tr>
-        <td colspan="5" class="px-4 py-6 text-center text-slate-400">
-          No income yet — add your pay, business takings or remittances.
-        </td>
-      </tr>`;
+    incomeBody.innerHTML = emptyRow(5, "No income yet. Add your pay, business takings or remittances.");
     return;
   }
   incomeBody.innerHTML = all
@@ -363,20 +415,17 @@ function renderIncome() {
     .sort((a, b) => (b.date > a.date ? 1 : -1))
     .map(
       (e) => `
-    <tr class="border-t border-slate-800 hover:bg-slate-800/30">
-      <td class="px-4 py-2 whitespace-nowrap">${e.date}</td>
-      <td class="px-4 py-2">${escHtml(e.description)}</td>
-      <td class="px-4 py-2 hidden sm:table-cell">${escHtml(e.category || "")}</td>
-      <td class="px-4 py-2 text-right text-emerald-400 whitespace-nowrap">${fmt(e.amount)}</td>
-      <td class="px-4 py-2 text-right">
-        <button data-iid="${e.id}"
-          class="del-income-btn text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-3 py-1 rounded-lg">
-          Delete
-        </button>
-      </td>
+    <tr class="border-t border-slate-800" data-row-id="${e.id}">
+      <td class="px-4 py-2.5 whitespace-nowrap text-slate-400 hidden sm:table-cell">${fmtDate(e.date)}</td>
+      <td class="px-4 py-2.5"><div class="rowmain">${catAvatar(e.category)}<div>${escHtml(e.description)}
+        <span class="sm:hidden block text-xs text-slate-400">${escHtml(e.category || "")} · ${fmtDate(e.date)}</span></div></div></td>
+      <td class="px-4 py-2.5 hidden sm:table-cell"><span class="chip">${escHtml(e.category || "")}</span></td>
+      <td class="px-4 py-2.5 text-right money font-semibold text-emerald-400 whitespace-nowrap">+${fmt(e.amount)}</td>
+      <td class="px-2 py-2.5 text-right">${delBtn("del-income-btn", "data-iid", e.id)}</td>
     </tr>`
     )
     .join("");
+  Motion.revealNew(incomeBody);
 }
 
 addIncomeForm.addEventListener("submit", (e) => {
@@ -384,10 +433,13 @@ addIncomeForm.addEventListener("submit", (e) => {
   const desc   = incomeDesc.value.trim() || incomeSource.value;
   const amount = parseFloat(incomeAmount.value);
   const date   = incomeDate.value;
-  if (!amount || amount <= 0 || !date) return alert("Please enter an amount and date.");
+  if (!(amount > 0) || !date)
+    return Motion.invalid(addIncomeForm, [!(amount > 0) && incomeAmount, !date && incomeDate]);
+  const entry = { id: genId(), description: desc, amount: Math.round(amount * 100) / 100, date, category: incomeSource.value };
   const entries = loadIncomeEntries();
-  entries.push({ id: genId(), description: desc, amount: Math.round(amount * 100) / 100, date, category: incomeSource.value });
+  entries.push(entry);
   saveIncomeEntries(entries);
+  afterAdd(addIncomeForm, entry, "Income", loadIncomeEntries, saveIncomeEntries);
   const keepSource = incomeSource.value;
   addIncomeForm.reset();
   incomeSource.value = keepSource;
@@ -398,32 +450,174 @@ addIncomeForm.addEventListener("submit", (e) => {
 incomeBody.addEventListener("click", (e) => {
   const btn = e.target.closest(".del-income-btn");
   if (!btn) return;
-  saveIncomeEntries(loadIncomeEntries().filter((x) => x.id !== btn.dataset.iid));
-  render();
+  deleteWithUndo(btn, btn.dataset.iid, loadIncomeEntries, saveIncomeEntries, "Income");
 });
+
+// ── This pay period (Home hero + step-by-step working) ──
+/** Whole days from one YYYY-MM-DD to another. */
+function isoDayDiff(a, b) {
+  const t = (s) => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((t(b) - t(a)) / 86400000);
+}
+
+function shortDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-FJ", { day: "numeric", month: "short" });
+}
+
+function renderPeriod() {
+  const settings = loadIncome();
+  const fnLeft = document.getElementById("fnLeft");
+  const steps = document.getElementById("fnSteps");
+  const prompt = document.getElementById("paydayPrompt");
+  if (!settings) {
+    document.getElementById("fnTitle").textContent = "Set up your pay to start";
+    fnLeft.textContent = "FJ$—";
+    document.getElementById("fnPerDay").textContent = "Tap Edit pay and enter your fortnightly pay.";
+    document.getElementById("fnDates").textContent = "";
+    document.getElementById("fnMeter").style.width = "0%";
+    setRing(0);
+    document.getElementById("fnPayday").textContent = "";
+    document.getElementById("fnFoldSub").textContent = "";
+    steps.innerHTML = `<li class="text-slate-400">Your fortnight's working shows here once your pay is set.</li>`;
+    document.getElementById("fnFnpf").textContent = "";
+    document.getElementById("fnPeriodChip").textContent = "";
+    prompt.hidden = true;
+    return;
+  }
+  const r = Finance.periodSummary({
+    settings,
+    family: loadFamily(),
+    incomeEntries: loadIncomeEntries(),
+    expenses: load().filter((e) => e.category !== "Savings"),
+    savings: loadSavings(),
+  });
+  const word = settings.period === "weekly" ? "week" : "fortnight";
+  const p = r.period;
+
+  document.getElementById("fnTitle").textContent = `Left to spend this ${word}`;
+  Motion.money(fnLeft, r.left, fmt);
+  fnLeft.classList.toggle("text-rose-200", r.left < 0);
+  document.getElementById("fnPerDay").textContent = r.left < 0
+    ? `${fmt(-r.left)} over for this ${word}`
+    : `${fmt(r.perDay)} a day for ${p.daysLeft} ${p.daysLeft === 1 ? "day" : "days"}` + (r.household.people > 1 ? ` · ${fmt(r.perPerson)} per person` : "");
+  document.getElementById("fnDates").textContent =
+    `${shortDate(p.start)} – ${shortDate(p.end)} · next payday ${shortDate(p.next)}` + (r.leftPct != null ? ` · ${Math.max(0, r.leftPct)}% left` : "");
+  const meterPct = r.totalIn > 0 ? Math.max(0, Math.min(100, (r.left / r.totalIn) * 100)) : 0;
+  requestAnimationFrame(() => (document.getElementById("fnMeter").style.width = meterPct.toFixed(1) + "%"));
+  setRing(meterPct);
+  const toPay = isoDayDiff(todayStr(), p.next);
+  document.getElementById("fnPayday").innerHTML = `<span class="pulse"></span>` +
+    (toPay <= 0 ? "Payday today" : toPay === 1 ? "Payday tomorrow" : `Payday in ${toPay} days`);
+  document.getElementById("fnFoldSub").textContent = `${fmt(r.totalIn)} in, ${fmt(r.left)} left`;
+  document.getElementById("fnPeriodChip").textContent = `${shortDate(p.start)} – ${shortDate(p.end)}`;
+
+  // Step-by-step working with a running total
+  let run = Finance.currency(0);
+  steps.innerHTML = r.steps.map((st) => {
+    run = run.add(st.amount);
+    const neg = ["spent", "family", "saved"].includes(st.key);
+    const pc = st.key === "family" || !st.amount ? null : Finance.pct(Math.abs(st.amount), r.totalIn);
+    return `<li><span>${neg ? "−" : "+"} ${escHtml(st.label)}${neg && pc != null ? ` <span class="text-slate-500 text-xs">${pc}%</span>` : ""}</span>
+      <span class="money font-semibold ${neg ? "text-rose-400" : "text-emerald-400"}">${neg && st.amount ? "-" : ""}${fmt(Math.abs(st.amount))}<span class="run">${fmt(run.value)}</span></span></li>`;
+  }).join("") + `<li class="total"><span>= Left to spend</span><span class="money ${r.left < 0 ? "text-rose-400" : ""}">${fmt(r.left)}</span></li>`;
+
+  const e = r.expected;
+  document.getElementById("fnFnpf").textContent = r.payFrom === "recorded"
+    ? `Using the pay you recorded this ${word}. Expected take-home is ${fmt(e.net)} (gross ${fmt(e.gross)} − FNPF 8% ${fmt(e.fnpf)}).`
+    : `Take-home is after FNPF: gross ${fmt(e.gross)} − 8% (${fmt(e.fnpf)}) = ${fmt(e.net)}. Record your pay when it arrives to use the real amount.`;
+
+  // Payday prompt: this period's pay not recorded yet
+  prompt.hidden = r.payFrom === "recorded";
+  document.getElementById("paydayText").textContent = `Record ${fmt(e.net)} take-home for ${shortDate(p.start)}.`;
+  document.getElementById("paydayBtn").onclick = () => {
+    const entry = { id: genId(), description: `Pay · ${shortDate(p.start)}`, amount: e.net, date: p.start, category: "Wages / Salary" };
+    const list = loadIncomeEntries();
+    list.push(entry);
+    saveIncomeEntries(list);
+    afterAdd(document.getElementById("paydayPrompt"), entry, "Pay", loadIncomeEntries, saveIncomeEntries);
+    render();
+  };
+}
+
+/** Hero ring gauge: share of this period's money still left (0–100). */
+function setRing(pct) {
+  const ring = document.getElementById("fnRing");
+  const label = document.getElementById("fnRingPct");
+  if (!ring) return;
+  const v = Math.max(0, Math.min(100, pct));
+  requestAnimationFrame(() => ring.setAttribute("stroke-dashoffset", String(100 - v)));
+  ring.classList.toggle("is-good", v >= 40);
+  label.textContent = Math.round(v) + "%";
+}
+
+/** A coloured emoji avatar for a category, so lists scan at a glance. */
+const CAT_ICONS = {
+  food: "🍲", groceries: "🛒", transport: "🚌", bus: "🚌", fuel: "⛽", rent: "🏠", housing: "🏠",
+  utilities: "💡", power: "💡", water: "🚰", phone: "📱", internet: "📶", data: "📶",
+  soli: "⛪", church: "⛪", family: "👨‍👩‍👧", school: "🎒", education: "🎒", health: "🩺",
+  medical: "🩺", kava: "🥥", yaqona: "🥥", clothing: "👕", entertainment: "🎉", savings: "🐷",
+  wages: "💼", salary: "💼", remittance: "✈️", business: "🏪", market: "🥭", gift: "🎁", other: "🧾",
+};
+function catAvatar(cat) {
+  const k = String(cat || "").toLowerCase();
+  const key = Object.keys(CAT_ICONS).find((w) => k.includes(w));
+  let hue = 0;
+  for (const ch of k) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
+  return `<span class="avatar" style="--h:${hue}" aria-hidden="true">${key ? CAT_ICONS[key] : escHtml((cat || "?").charAt(0).toUpperCase())}</span>`;
+}
 
 // ── Monthly summary + category budgets ────────
 function renderMonthSummary() {
   const month = summaryMonth.value || thisMonthStr();
   const inMonth = (e) => e.date && e.date.slice(0, 7) === month;
 
-  const income   = loadIncomeEntries().filter(inMonth).reduce((s, e) => s + e.amount, 0);
+  const ownIncome = Finance.sum(loadIncomeEntries().filter(inMonth));
   const expenses = load().filter((e) => e.category !== "Savings" && inMonth(e));
-  const spent    = expenses.reduce((s, e) => s + e.amount, 0);
-  const saved    = loadSavings().filter(inMonth).reduce((s, e) => s + e.amount, 0);
-  const left     = income - spent - saved;
+  const spent    = expenses.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
+  const saved    = loadSavings().filter(inMonth).reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
+  // Household view: a working partner's pay (from Family) counts as money in;
+  // family set-asides come out of your own income.
+  const homeFam  = Finance.household(loadFamily());
+  const income   = Finance.currency(ownIncome).add(homeFam.partnerMonthly).value;
+  const aside    = Finance.familyAllocations(homeFam, ownIncome).total;
+  const left     = Finance.currency(income).subtract(spent).subtract(saved).subtract(aside).value;
 
-  document.getElementById("sumIncome").textContent   = fmt(income);
-  document.getElementById("sumExpenses").textContent = fmt(spent);
-  document.getElementById("sumSavings").textContent  = fmt(saved);
+  Motion.money(document.getElementById("sumIncome"), income, fmt);
+  Motion.money(document.getElementById("sumExpenses"), spent, fmt);
+  Motion.money(document.getElementById("sumSavings"), saved, fmt);
+  const pctText = (v) => { const p = Finance.pct(v, income); return p == null ? "" : `${p}% of money in`; };
+  document.getElementById("sumIncomePct").textContent = homeFam.partnerMonthly > 0
+    ? `incl. partner ${fmt(homeFam.partnerMonthly)}` : "this month";
+  document.getElementById("sumExpensesPct").textContent = pctText(spent);
+  document.getElementById("sumSavingsPct").textContent  = pctText(saved);
   const leftEl = document.getElementById("sumLeft");
-  leftEl.textContent = fmt(left);
-  leftEl.className = "text-lg font-semibold " + (left < 0 ? "text-rose-400" : "text-slate-100");
+  Motion.money(leftEl, left, fmt);
+  leftEl.classList.toggle("text-rose-400", left < 0);
+
+  // Money-flow bar: how this month's money split between spent, saved and left.
+  const flow = document.getElementById("flowBar");
+  if (flow) {
+    const used = Finance.currency(saved).add(aside).value;
+    const whole = Math.max(income, spent + used, 0.01);
+    const w = { spent: spent / whole, saved: used / whole, left: Math.max(0, left) / whole };
+    flow.querySelectorAll(".flow-seg").forEach((s) => {
+      const pct = (w[s.dataset.k] * 100).toFixed(1) + "%";
+      requestAnimationFrame(() => requestAnimationFrame(() => (s.style.width = pct)));
+    });
+    flow.setAttribute("aria-label", `Spent ${fmt(spent)}, saved ${fmt(used)}, left ${fmt(Math.max(0, left))}`);
+  }
+
+  const note = document.getElementById("leftNote");
+  if (note) {
+    const p = Finance.pct(left, income);
+    note.textContent = p == null ? "" : (aside > 0 ? `${p}% · after ${fmt(aside)} for family` : `${p}% of money in`);
+  }
 
   // Budgets
   const budgets = loadBudgets();
   const byCat = {};
-  expenses.forEach((e) => (byCat[e.category] = (byCat[e.category] || 0) + e.amount));
+  expenses.forEach((e) => (byCat[e.category] = Finance.currency(byCat[e.category] || 0).add(e.amount).value));
   const rows = loadCategories()
     .filter((c) => budgets[c] > 0)
     .map((c) => {
@@ -431,22 +625,29 @@ function renderMonthSummary() {
       const limit = budgets[c];
       const pct = Math.min(100, Math.round((used / limit) * 100));
       const over = used > limit;
-      const bar = over ? "bg-rose-500" : pct >= 80 ? "bg-amber-400" : "bg-emerald-500";
+      const bar = over ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500";
       const note = over ? `${fmt(used - limit)} over` : `${fmt(limit - used)} left`;
       return `
-      <div>
-        <div class="flex justify-between text-xs mb-1">
-          <span class="text-slate-300">${escHtml(c)}</span>
-          <span class="${over ? "text-rose-400" : "text-slate-400"}">${fmt(used)} of ${fmt(limit)} · ${note}</span>
+      <div class="flex items-center gap-3">
+        ${catAvatar(c)}
+        <div class="flex-1 min-w-0">
+        <div class="flex justify-between gap-2 text-sm mb-1.5">
+          <span class="font-semibold">${escHtml(c)}</span>
+          <span class="money text-sm font-semibold ${over ? "text-rose-400" : ""}">${note}</span>
         </div>
-        <div class="h-2 rounded-full bg-slate-800 overflow-hidden">
-          <div class="h-full ${bar}" style="width:${pct}%"></div>
+        <div class="bar-track ${over ? "bar-over" : ""}" role="progressbar" aria-label="${escHtml(c)} budget used"
+          aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+          <div class="bar-fill ${bar}" data-key="${escHtml(month + "|" + c)}" data-pct="${pct}"></div>
+        </div>
+        <div class="money text-xs text-slate-400 mt-1">${fmt(used)} of ${fmt(limit)} · ${Math.round((used / limit) * 100)}%</div>
         </div>
       </div>`;
     });
-  document.getElementById("budgetProgress").innerHTML = rows.length
-    ? `<h3 class="text-sm font-semibold text-slate-300">Budgets</h3>${rows.join("")}`
-    : `<p class="text-xs text-slate-500">Tip: set a monthly budget for a category under Manage Categories to see how much is left.</p>`;
+  const budgetEl = document.getElementById("budgetProgress");
+  budgetEl.innerHTML = rows.length
+    ? rows.join("")
+    : `<p class="text-sm text-slate-400">Set a monthly budget for a category in Settings to see how much is left.</p>`;
+  Motion.bars(budgetEl);
 }
 
 summaryMonth.addEventListener("change", renderMonthSummary);
@@ -454,34 +655,25 @@ summaryMonth.addEventListener("change", renderMonthSummary);
 // ── Savings CRUD ──────────────────────────────
 function renderSavings() {
   const all = loadSavings();
-  const total = all.reduce((s, e) => s + e.amount, 0);
-  savingsTotalEl.textContent = fmt(total);
+  const total = all.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
+  Motion.money(savingsTotalEl, total, fmt);
 
   if (all.length === 0) {
-    savingsTableBody.innerHTML = `
-      <tr>
-        <td colspan="4" class="px-4 py-6 text-center text-slate-400">
-          No savings yet — start building your fund!
-        </td>
-      </tr>`;
+    savingsTableBody.innerHTML = emptyRow(4, "No savings yet. Start building your fund!");
   } else {
     savingsTableBody.innerHTML = all
       .sort((a, b) => (b.date > a.date ? 1 : -1))
       .map(
         (e) => `
-      <tr class="border-t border-slate-800 hover:bg-slate-800/30">
-        <td class="px-4 py-2">${e.date}</td>
-        <td class="px-4 py-2">${escHtml(e.description)}</td>
-        <td class="px-4 py-2 text-right text-emerald-400">${fmt(e.amount)}</td>
-        <td class="px-4 py-2 text-right">
-          <button data-sid="${e.id}"
-            class="del-savings-btn text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-3 py-1 rounded-lg">
-            Delete
-          </button>
-        </td>
+      <tr class="border-t border-slate-800" data-row-id="${e.id}">
+        <td class="px-4 py-2.5 whitespace-nowrap text-slate-400">${fmtDate(e.date)}</td>
+        <td class="px-4 py-2.5">${escHtml(e.description)}</td>
+        <td class="px-4 py-2.5 text-right money font-semibold text-emerald-400 whitespace-nowrap">${fmt(e.amount)}</td>
+        <td class="px-2 py-2.5 text-right">${delBtn("del-savings-btn", "data-sid", e.id)}</td>
       </tr>`
       )
       .join("");
+    Motion.revealNew(savingsTableBody);
   }
 
   renderSavingsChart();
@@ -492,10 +684,13 @@ addSavingsForm.addEventListener("submit", (e) => {
   const desc   = savingsDescInput.value.trim();
   const amount = parseFloat(savingsAmtInput.value);
   const date   = savingsDateInput.value;
-  if (!desc || !amount || !date) return alert("Please fill in all fields.");
+  if (!desc || !(amount > 0) || !date)
+    return Motion.invalid(addSavingsForm, [!(amount > 0) && savingsAmtInput, !desc && savingsDescInput, !date && savingsDateInput]);
+  const entry = { id: genId(), description: desc, amount, date };
   const entries = loadSavings();
-  entries.push({ id: genId(), description: desc, amount, date });
+  entries.push(entry);
   saveSavings(entries);
+  afterAdd(addSavingsForm, entry, "Savings", loadSavings, saveSavings);
   addSavingsForm.reset();
   savingsDateInput.value = todayStr();
   render();
@@ -504,37 +699,31 @@ addSavingsForm.addEventListener("submit", (e) => {
 savingsTableBody.addEventListener("click", (e) => {
   const btn = e.target.closest(".del-savings-btn");
   if (!btn) return;
-  const id = btn.dataset.sid;
-  saveSavings(loadSavings().filter((x) => x.id !== id));
-  render();
+  deleteWithUndo(btn, btn.dataset.sid, loadSavings, saveSavings, "Savings entry");
 });
 
 // ── Account CRUD (MyCash, M-PAiSA, Other Banks) ──
 function renderAccountTable(key, bodyEl, totalEl, colorClass) {
   const all = loadAccount(key);
-  const total = all.reduce((s, e) => s + e.amount, 0);
-  totalEl.textContent = fmt(total);
+  const total = all.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
+  Motion.money(totalEl, total, fmt);
 
   if (all.length === 0) {
-    bodyEl.innerHTML = `<tr><td colspan="4" class="px-3 py-4 text-center text-slate-500 text-xs">No entries</td></tr>`;
+    bodyEl.innerHTML = `<tr><td colspan="4" class="px-3 py-5 text-center text-slate-400 text-xs">No entries yet</td></tr>`;
   } else {
     bodyEl.innerHTML = all
       .sort((a, b) => (b.date > a.date ? 1 : -1))
       .map(
         (e) => `
-      <tr class="border-t border-slate-800 hover:bg-slate-800/30">
-        <td class="px-3 py-1.5 text-xs">${e.date}</td>
-        <td class="px-3 py-1.5 text-xs">${escHtml(e.description)}</td>
-        <td class="px-3 py-1.5 text-right ${colorClass} text-xs">${fmt(e.amount)}</td>
-        <td class="px-3 py-1.5 text-right">
-          <button data-aid="${e.id}"
-            class="del-acct-btn text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-2 py-0.5 rounded-lg">
-            ✕
-          </button>
-        </td>
+      <tr class="border-t border-slate-800" data-row-id="${e.id}">
+        <td class="px-3 py-2 text-xs whitespace-nowrap text-slate-400">${fmtDate(e.date)}</td>
+        <td class="px-3 py-2 text-xs">${escHtml(e.description)}</td>
+        <td class="px-3 py-2 text-right money font-semibold ${colorClass} text-xs whitespace-nowrap">${fmt(e.amount)}</td>
+        <td class="px-1 py-1 text-right">${delBtn("del-acct-btn", "data-aid", e.id)}</td>
       </tr>`
       )
       .join("");
+    Motion.revealNew(bodyEl);
   }
 }
 
@@ -551,10 +740,13 @@ function setupAccountForm(formEl, descEl, amtEl, dateEl, key) {
     const desc   = descEl.value.trim();
     const amount = parseFloat(amtEl.value);
     const date   = dateEl.value;
-    if (!desc || !amount || !date) return alert("Please fill in all fields.");
+    if (!desc || !(amount > 0) || !date)
+      return Motion.invalid(formEl, [!(amount > 0) && amtEl, !date && dateEl, !desc && descEl]);
+    const entry = { id: genId(), description: desc, amount, date };
     const entries = loadAccount(key);
-    entries.push({ id: genId(), description: desc, amount, date });
+    entries.push(entry);
     saveAccount(key, entries);
+    afterAdd(formEl, entry, "Entry", () => loadAccount(key), (list) => saveAccount(key, list));
     formEl.reset();
     dateEl.value = todayStr();
     render();
@@ -570,9 +762,7 @@ function setupAccountDelete(bodyEl, key) {
   bodyEl.addEventListener("click", (e) => {
     const btn = e.target.closest(".del-acct-btn");
     if (!btn) return;
-    const id = btn.dataset.aid;
-    saveAccount(key, loadAccount(key).filter((x) => x.id !== id));
-    render();
+    deleteWithUndo(btn, btn.dataset.aid, () => loadAccount(key), (list) => saveAccount(key, list), "Entry");
   });
 }
 
@@ -598,7 +788,7 @@ filterReset.addEventListener("click", (e) => {
 exportCSV.addEventListener("click", (e) => {
   e.preventDefault();
   const rows = getFiltered();
-  if (!rows.length) return alert("Nothing to export.");
+  if (!rows.length) return Motion.toast("Nothing to export yet.", { kind: "warn" });
 
   const header = "Date,Description,Category,Amount\n";
   const csv = header + rows
@@ -618,76 +808,222 @@ exportCSV.addEventListener("click", (e) => {
 let catChart = null;
 let dayChart = null;
 
-const CHART_COLORS = [
-  "#38bdf8", "#f472b6", "#facc15", "#34d399",
-  "#a78bfa", "#fb923c", "#f87171", "#60a5fa",
-];
+// Category colours: a fixed order checked for colour-blind separation in both themes
+// (dataviz validator: light on white, dark on the night card). A category keeps its
+// colour by its place in your category list, so filtering never repaints it.
+const CAT_COLOURS = {
+  ocean: ["#0E9F8E", "#F47230", "#257DE0", "#E9A21F", "#EE7FAC", "#008A17", "#6A4CE2", "#EC4647"],
+  night: ["#14A895", "#E76624", "#338CED", "#D28E05", "#E24D8B", "#0AAC23", "#9887EF", "#EB6263"],
+};
+
+/** Colours for charts, read from the active theme's CSS variables. */
+function chartTheme() {
+  const css = getComputedStyle(document.documentElement);
+  const c = (name, a = 1) => {
+    const v = css.getPropertyValue("--" + name).trim().split(/\s+/).join(",");
+    return a < 1 ? `rgba(${v},${a})` : `rgb(${v})`;
+  };
+  const dark = document.documentElement.dataset.theme === "night";
+  return {
+    cats: CAT_COLOURS[dark ? "night" : "ocean"],
+    other: c("slate-500"),
+    line: c("emerald-500"),
+    lineFill: c("emerald-500", dark ? 0.22 : 0.16),
+    bar: c("emerald-500"),
+    barSoft: c("emerald-500", 0.45),
+    tick: c("slate-400"),
+    grid: c("slate-700", dark ? 0.5 : 0.7),
+    ink: c("slate-100"),
+    ink2: c("slate-400"),
+    card: c("card"),
+  };
+}
+
+/** "FJ$1.2k" style axis ticks so the y-axis stays narrow. */
+function shortMoney(v) {
+  const a = Math.abs(v);
+  if (a >= 1000) return "$" + (v / 1000).toFixed(a >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k";
+  return "$" + Math.round(v);
+}
+
+/** Shared Chart.js options: quiet axes, one tooltip style, motion that respects reduced-motion. */
+function chartBase(t) {
+  return {
+    maintainAspectRatio: false,
+    animation: Motion.reduced() ? false : { duration: 700, easing: "easeOutQuart" },
+    interaction: { mode: "index", intersect: false },
+    layout: { padding: { top: 6, right: 4 } },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: t.card, titleColor: t.ink, bodyColor: t.ink, borderColor: t.grid, borderWidth: 1,
+        padding: 10, cornerRadius: 10, displayColors: false, caretSize: 5,
+        titleFont: { family: "Inter", weight: "600", size: 12 }, bodyFont: { family: "Inter", size: 12 },
+      },
+    },
+  };
+}
+function chartScales(t, xOpts = {}) {
+  return {
+    x: { grid: { display: false }, border: { color: t.grid },
+      ticks: { color: t.tick, maxRotation: 0, autoSkip: true, autoSkipPadding: 14, font: { family: "Inter", size: 11 } }, ...xOpts },
+    y: { beginAtZero: true, border: { display: false }, grid: { color: t.grid, drawTicks: false },
+      ticks: { color: t.tick, padding: 8, maxTicksLimit: 5, font: { family: "Inter", size: 11 }, callback: shortMoney } },
+  };
+}
+
+/** Dashed average line across a bar chart, labelled at the right. */
+const avgLinePlugin = {
+  id: "avgLine",
+  afterDatasetsDraw(chart, _args, opts) {
+    if (!opts || !(opts.value > 0)) return;
+    const { ctx, chartArea: a, scales: { y } } = chart;
+    const py = y.getPixelForValue(opts.value);
+    if (py < a.top || py > a.bottom) return;
+    ctx.save();
+    ctx.strokeStyle = opts.color; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(a.left, py); ctx.lineTo(a.right, py); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = opts.color; ctx.font = "600 11px Inter, sans-serif";
+    ctx.textAlign = "right"; ctx.fillText("avg", a.right, py - 5);
+    ctx.restore();
+  },
+};
+
+/** Big total in the middle of the donut. */
+const donutCentrePlugin = {
+  id: "donutCentre",
+  afterDraw(chart, _args, opts) {
+    if (!opts || opts.text == null) return;
+    const { ctx, chartArea: a } = chart;
+    const x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
+    ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = opts.color; ctx.font = "800 18px 'Bricolage Grotesque', Inter, sans-serif";
+    ctx.fillText(opts.text, x, y - 6);
+    ctx.fillStyle = opts.sub; ctx.font = "500 11px Inter, sans-serif";
+    ctx.fillText(opts.label, x, y + 12);
+    ctx.restore();
+  },
+};
+
+function emptyChart(canvas, msg) {
+  const box = canvas.parentElement;
+  let el = box.querySelector(".viz-empty");
+  if (!el) { el = document.createElement("div"); el.className = "viz-empty"; box.appendChild(el); }
+  el.textContent = msg;
+  el.hidden = !msg;
+  canvas.style.display = msg ? "none" : "";
+}
+
+/** Every day from a to b (YYYY-MM-DD), inclusive. */
+function daysBetween(a, b) {
+  const out = [];
+  const [y, m, d] = a.split("-").map(Number);
+  const cur = new Date(y, m - 1, d);
+  for (let i = 0; i < 400; i++) {
+    const iso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, "0")}-${String(cur.getDate()).padStart(2, "0")}`;
+    out.push(iso);
+    if (iso >= b) break;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return out;
+}
 
 function renderCharts(data) {
-  // ── Category pie chart ──
+  const t = chartTheme();
+  const total = Finance.sum(data);
+
+  // ── Where it went: donut + ranked list (the list is the legend and the table) ──
   const catMap = {};
-  data.forEach((e) => {
-    catMap[e.category] = (catMap[e.category] || 0) + e.amount;
-  });
-  const catLabels = Object.keys(catMap);
-  const catValues = Object.values(catMap);
+  data.forEach((e) => (catMap[e.category] = Finance.currency(catMap[e.category] || 0).add(e.amount).value));
+  const order = loadCategories();
+  const colourOf = (cat) => { const i = order.indexOf(cat); return i >= 0 && i < t.cats.length ? t.cats[i] : null; };
+  let rows = Object.entries(catMap).map(([cat, v]) => ({ cat, v, colour: colourOf(cat) }));
+  // Categories past the 8 colours fold into "Other" (never a made-up colour).
+  const other = rows.filter((r) => !r.colour);
+  rows = rows.filter((r) => r.colour);
+  if (other.length) rows.push({ cat: other.length === 1 ? other[0].cat : "Other", v: Finance.sum(other.map((r) => ({ amount: r.v }))), colour: t.other });
+  rows.sort((a, b) => b.v - a.v);
 
-  if (catChart) catChart.destroy();
-  catChart = new Chart(document.getElementById("catChart"), {
-    type: "doughnut",
-    data: {
-      labels: catLabels,
-      datasets: [{
-        data: catValues,
-        backgroundColor: CHART_COLORS.slice(0, catLabels.length),
-        borderWidth: 0,
-      }],
-    },
-    options: {
-      plugins: {
-        legend: { labels: { color: "#cbd5e1", boxWidth: 14, padding: 12 } },
+  Motion.money(document.getElementById("catTotal"), total, fmt);
+  document.getElementById("catSub").textContent = rows.length ? `${rows.length} ${rows.length === 1 ? "category" : "categories"}` : "Spending by category";
+  const list = document.getElementById("catList");
+  list.innerHTML = rows.map((r) => {
+    const p = Math.round(Finance.pct(r.v, total) || 0);
+    return `<li><span class="sw" style="background:${r.colour}"></span><span class="nm">${escHtml(r.cat)} <span class="pc">${p}%</span></span>
+      <span class="amt money">${fmt(r.v)}</span>
+      <span class="trk"><span data-w="${p}" style="background:${r.colour}"></span></span></li>`;
+  }).join("");
+  requestAnimationFrame(() => requestAnimationFrame(() =>
+    list.querySelectorAll(".trk span").forEach((s) => (s.style.width = s.dataset.w + "%"))));
+
+  const catCanvas = document.getElementById("catChart");
+  if (catChart) { catChart.destroy(); catChart = null; }
+  emptyChart(catCanvas, rows.length ? "" : "No spending in this view yet.");
+  if (rows.length) {
+    catChart = new Chart(catCanvas, {
+      type: "doughnut",
+      plugins: [donutCentrePlugin],
+      data: { labels: rows.map((r) => r.cat), datasets: [{
+        data: rows.map((r) => r.v), backgroundColor: rows.map((r) => r.colour),
+        borderColor: t.card, borderWidth: 2, borderRadius: 4, hoverOffset: 4, spacing: 1,
+      }] },
+      options: {
+        ...chartBase(t),
+        cutout: "72%",
+        interaction: { mode: "nearest", intersect: true },
+        plugins: {
+          ...chartBase(t).plugins,
+          donutCentre: { text: (Finance.pct(rows[0].v, total) || 0) + "%", label: rows[0].cat.length > 12 ? rows[0].cat.slice(0, 11) + "…" : rows[0].cat, color: t.ink, sub: t.ink2 },
+          tooltip: { ...chartBase(t).plugins.tooltip, callbacks: {
+            label: (c) => `${c.label}: ${fmt(c.parsed)} · ${Finance.pct(c.parsed, total)}%`,
+          } },
+        },
+        animation: Motion.reduced() ? false : { animateRotate: true, duration: 800, easing: "easeOutQuart" },
       },
-    },
-  });
+    });
+  }
 
-  // ── Spending-over-time line chart ──
+  // ── Daily spending: one bar per day (days with nothing show as gaps), dashed average ──
   const dayMap = {};
-  data.forEach((e) => {
-    dayMap[e.date] = (dayMap[e.date] || 0) + e.amount;
-  });
-  const dayLabels = Object.keys(dayMap).sort();
-  const dayValues = dayLabels.map((d) => dayMap[d]);
-
-  if (dayChart) dayChart.destroy();
-  dayChart = new Chart(document.getElementById("dayChart"), {
-    type: "line",
-    data: {
-      labels: dayLabels,
-      datasets: [{
-        label: "Spent",
-        data: dayValues,
-        borderColor: "#38bdf8",
-        backgroundColor: "rgba(56,189,248,0.15)",
-        fill: true,
-        tension: 0.3,
-        pointRadius: 4,
-        pointBackgroundColor: "#38bdf8",
-      }],
-    },
-    options: {
-      scales: {
-        x: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
-        y: {
-          beginAtZero: true,
-          ticks: { color: "#94a3b8", callback: (v) => "FJ$" + v },
-          grid: { color: "#1e293b" },
+  data.forEach((e) => (dayMap[e.date] = Finance.currency(dayMap[e.date] || 0).add(e.amount).value));
+  const dates = Object.keys(dayMap).sort();
+  const dayCanvas = document.getElementById("dayChart");
+  if (dayChart) { dayChart.destroy(); dayChart = null; }
+  emptyChart(dayCanvas, dates.length ? "" : "Add an expense to see your daily spending.");
+  const last = dates.length ? (todayStr() > dates[dates.length - 1] && todayStr().slice(0, 7) === dates[dates.length - 1].slice(0, 7) ? todayStr() : dates[dates.length - 1]) : null;
+  let days = dates.length ? daysBetween(dates[0], last) : [];
+  if (days.length > 62) days = days.slice(-62);
+  const vals = days.map((d) => dayMap[d] || 0);
+  const avg = days.length ? Finance.currency(Finance.sum(vals.map((v) => ({ amount: v })))).divide(days.length).value : 0;
+  Motion.money(document.getElementById("dayAvg"), avg, fmt);
+  document.getElementById("daySub").textContent = days.length
+    ? `${shortDate(days[0])} – ${shortDate(days[days.length - 1])} · ${days.length} ${days.length === 1 ? "day" : "days"}` : "";
+  if (days.length) {
+    const peak = Math.max(...vals);
+    dayChart = new Chart(dayCanvas, {
+      type: "bar",
+      plugins: [avgLinePlugin],
+      data: { labels: days.map(shortDate), datasets: [{
+        label: "Spent", data: vals,
+        backgroundColor: vals.map((v) => (v === peak && v > 0 ? t.bar : t.barSoft)),
+        hoverBackgroundColor: t.bar,
+        borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: "bottom",
+        maxBarThickness: 22, categoryPercentage: 0.8, barPercentage: 0.9, minBarLength: 0,
+      }] },
+      options: {
+        ...chartBase(t),
+        scales: chartScales(t, { ticks: { color: t.tick, maxRotation: 0, autoSkip: true, maxTicksLimit: 6, font: { family: "Inter", size: 11 } } }),
+        plugins: {
+          ...chartBase(t).plugins,
+          avgLine: { value: avg, color: t.ink2 },
+          tooltip: { ...chartBase(t).plugins.tooltip, callbacks: {
+            title: (items) => fmtDate(days[items[0].dataIndex]),
+            label: (c) => (c.parsed.y > 0 ? `Spent ${fmt(c.parsed.y)}` : "Nothing spent"),
+          } },
         },
       },
-      plugins: {
-        legend: { labels: { color: "#cbd5e1" } },
-      },
-    },
-  });
+    });
+  }
 }
 
 // ── Per-month actual pay storage ───────────────
@@ -719,32 +1055,117 @@ function getActualPay(monthKey) {
 // ── Income calculator ─────────────────────────
 const INCOME_KEY = "incomeSettings";
 
-function saveIncome(rate, hours, period) {
-  localStorage.setItem(INCOME_KEY, JSON.stringify({ rate, hours, period }));
+function readIncomeSettings() {
+  try { return JSON.parse(localStorage.getItem(INCOME_KEY)) || {}; } catch { return {}; }
 }
 
+/** Save pay settings (see finance.js payPeriod for the shape), keeping the family profile. */
+function saveIncome(pay) {
+  const prev = readIncomeSettings();
+  localStorage.setItem(INCOME_KEY, JSON.stringify({ ...prev, ...pay }));
+}
+
+/** Pay settings, or null if pay hasn't been set up yet. */
 function loadIncome() {
-  const stored = localStorage.getItem(INCOME_KEY);
-  return stored ? JSON.parse(stored) : null;
+  const s = readIncomeSettings();
+  if (!Finance.isPaySet(s)) return null;
+  return { ...s, mode: Finance.payMode(s), period: s.period || "fortnightly" };
+}
+
+// ── "Your pay" form (Income tab) ──
+const netPayInput  = document.getElementById("netPay");
+const lastPayday   = document.getElementById("lastPayday");
+const payPreview   = document.getElementById("payPreview");
+const payModeNow   = () => (incomeForm.querySelector('input[name="payMode"]:checked') || {}).value || "net";
+
+/** Settings as typed in the form right now. */
+function readPayForm() {
+  const mode = payModeNow();
+  return {
+    mode,
+    net: parseFloat(netPayInput.value) || 0,
+    rate: parseFloat(hourlyRate.value) || 0,
+    periodHours: parseFloat(hoursPerDay.value) || (payPeriod.value === "weekly" ? 40 : 80),
+    hours: 0,
+    days: 0,
+    period: payPeriod.value,
+    payday: lastPayday.value || "",
+  };
+}
+
+/** Show the gross → FNPF → take-home lines for whatever is typed. */
+function payPreviewHtml(settings) {
+  if (!Finance.isPaySet(settings)) return `<span class="text-slate-400">Type your pay to see the working.</span>`;
+  const p = Finance.payPeriod(settings);
+  const word = settings.period === "weekly" ? "week" : "fortnight";
+  const line = (l, v, cls = "") => `<div class="flex justify-between"><span class="text-slate-400">${l}</span><span class="money font-semibold ${cls}">${v}</span></div>`;
+  const y = Finance.yearly(settings);
+  const n = y.periods;
+  return (settings.mode === "hourly"
+      ? line(`${fmt(settings.rate)}/hr × ${p.hours} hrs`, fmt(p.gross) + ` a ${word}`)
+      : line("Gross pay (before FNPF)", fmt(p.gross) + ` a ${word}`))
+    + line("FNPF 8%", "-" + fmt(p.fnpf), "text-rose-400")
+    + line(`Take-home each ${word}`, fmt(p.net), "text-emerald-400")
+    + `<div class="border-t border-slate-700 mt-1 pt-1"></div>`
+    + line(`× ${n} = a year (gross)`, fmt(y.year.gross))
+    + line(`÷ 12 = a month (gross)`, fmt(y.month.gross))
+    + line(`Take-home a month`, fmt(y.month.net), "text-emerald-400");
+}
+
+function syncPayForm() {
+  const mode = payModeNow();
+  incomeForm.querySelectorAll("[data-mode]").forEach((el) => (el.hidden = el.dataset.mode !== mode));
+  const word = payPeriod.value === "weekly" ? "week" : "fortnight";
+  incomeForm.querySelectorAll("[data-period-word]").forEach((el) => (el.textContent = word));
+  hoursPerDay.placeholder = payPeriod.value === "weekly" ? "40" : "80";
+  payPreview.innerHTML = payPreviewHtml(readPayForm());
+}
+
+function fillPayForm(s) {
+  s = s || readIncomeSettings();
+  const mode = Finance.payMode(s) || "net";
+  incomeForm.querySelector(`input[name="payMode"][value="${mode}"]`).checked = true;
+  netPayInput.value  = s.net || "";
+  hourlyRate.value   = s.rate || "";
+  hoursPerDay.value  = Finance.isPaySet(s) && Finance.payMode(s) === "hourly" ? Finance.periodHours(s) : "";
+  payPeriod.value    = s.period || "fortnightly";
+  lastPayday.value   = s.payday || "";
+  syncPayForm();
+}
+
+incomeForm.addEventListener("input", syncPayForm);
+incomeForm.addEventListener("change", syncPayForm);
+
+// ── Family profile (kept inside incomeSettings so it syncs with the pay settings) ──
+const DEFAULT_FAMILY = { status: "single", partnerWorking: false, partnerPay: null, partnerPeriod: "fortnightly", partnerPct: 0, kids: [] };
+function loadFamily() {
+  return { ...DEFAULT_FAMILY, ...(readIncomeSettings().family || {}) };
+}
+function saveFamily(family) {
+  const prev = readIncomeSettings();
+  localStorage.setItem(INCOME_KEY, JSON.stringify({ ...prev, family }));
 }
 
 incomeForm.addEventListener("submit", (e) => {
   e.preventDefault();
-  const rate  = parseFloat(hourlyRate.value);
-  const hours = parseFloat(hoursPerDay.value);
-  const period = payPeriod.value;
+  const pay = readPayForm();
+  if (!Finance.isPaySet(pay)) {
+    return Motion.invalid(incomeForm, pay.mode === "net"
+      ? [netPayInput]
+      : [!pay.rate && hourlyRate]);
+  }
+  if (!pay.payday) pay.payday = todayStr();
+  saveIncome(pay);
+  lastPayday.value = pay.payday;
+  // Take-home actually received this period (hourly mode: used to check hours)
   const actual = actualPayInput.value ? parseFloat(actualPayInput.value) : null;
-
-  if (!rate || !hours) return alert("Please enter your hourly rate and hours per day.");
-
-  saveIncome(rate, hours, period);
-  // Save actual pay for the current month only
-  const curKey = thisMonthStr();
-  setActualPay(curKey, actual);
-  refreshPaySummary();
+  setActualPay(thisMonthStr(), pay.mode === "hourly" ? actual : null);
+  Motion.success(incomeForm);
+  Motion.toast(`Pay saved: ${fmt(Finance.payPeriod(pay).net)} take-home each ${pay.period === "weekly" ? "week" : "fortnight"}`);
+  render();
 });
 
-/** Recalculate and render the pay summary + savings projection using saved income & current expenses */
+/** Recalculate and render the pay summary + monthly breakdown (maths lives in finance.js). */
 function refreshPaySummary() {
   const income = loadIncome();
   const allExpenses = load().filter((e) => e.category !== "Savings");
@@ -753,319 +1174,228 @@ function refreshPaySummary() {
   // Only show when income is set AND there are expenses or savings
   if (!income || (allExpenses.length === 0 && allSavings.length === 0)) {
     paySummary.classList.add("hidden");
+    savingsProj.classList.add("hidden");
     return;
   }
 
   const { rate, hours, period } = income;
-  const now   = new Date();
-  const daily = rate * hours;
-  const days  = period === "fortnightly" ? 10 : 5;
-  const expectedGross = daily * days;
-  const expectedDeduction = expectedGross * 0.08;
-  const expectedTakeHome  = expectedGross - expectedDeduction;
-
-  // Check for a per-month actual pay override for the current month
+  const pay = Finance.payPeriod(income);
   const curMonthKey = thisMonthStr();
   const actualPay = getActualPay(curMonthKey);
 
-  // Use actual pay for balance/savings if provided, otherwise expected
-  const effectivePay = (actualPay != null && actualPay > 0) ? actualPay : expectedTakeHome;
+  // ── One pay period ──
+  payDaily.textContent     = fmt(pay.daily) + (income.mode === "net" ? " gross" : "");
+  payPeriodLbl.textContent = period === "fortnightly" ? "Gross pay (fortnightly)" : "Gross pay (weekly)";
+  payTotalEl.textContent   = fmt(pay.gross);
+  payDeduction.textContent = "-" + fmt(pay.fnpf) + " · 8%";
+  payTakeHome.textContent  = fmt(pay.net);
 
-  const monthlyIncome = period === "fortnightly"
-    ? effectivePay * (52 / 12 / 2)
-    : effectivePay * (52 / 12);
-
-  const totalExpenses = allExpenses.reduce((s, e) => s + e.amount, 0);
-  const totalSaved    = allSavings.reduce((s, e) => s + e.amount, 0);
-
-  const curMonthPx = thisMonthStr();
-  const curMonthExpenses = allExpenses
-    .filter((e) => e.date.startsWith(curMonthPx))
-    .reduce((s, e) => s + e.amount, 0);
-
-  const balance = effectivePay - totalExpenses - totalSaved;
-
-  // ── Populate Pay Summary ──
-  payDaily.textContent     = fmt(daily);
-  payPeriodLbl.textContent = period === "fortnightly" ? "Gross Pay (Fortnightly)" : "Gross Pay (Weekly)";
-  payTotalEl.textContent   = fmt(expectedGross);
-  payDeduction.textContent = fmt(expectedDeduction);
-  payTakeHome.textContent  = fmt(expectedTakeHome);
-
-  // ── Actual pay comparison ──
-  if (actualPay != null && actualPay > 0) {
-    const diff = actualPay - expectedTakeHome;
-    const expectedHrs = hours * days;
-    // Actual pay already has 8% deducted, so divide by raw rate to get actual hours
-    const actualHrs = actualPay / rate;
-    // Expected take-home hours (what expectedTakeHome buys at raw rate)
-    const expectedTHHrs = expectedTakeHome / rate;
-    const hrsDiff = actualHrs - expectedTHHrs;
-
+  // ── Actual pay received vs expected ──
+  if (income.mode === "hourly" && actualPay != null && actualPay > 0) {
+    const chk = Finance.hoursCheck(income, actualPay);
     payActualEl.textContent = fmt(actualPay);
+    payDiffEl.textContent = (chk.diff >= 0 ? "+" : "") + fmt(chk.diff);
+    payDiffEl.className = "money font-semibold text-base " + (chk.diff >= 0 ? "text-emerald-400" : "text-rose-400");
 
-    payDiffEl.textContent = (diff >= 0 ? "+" : "") + fmt(diff);
-    payDiffEl.className = diff >= 0
-      ? "font-semibold text-emerald-400 text-base"
-      : "font-semibold text-rose-400 text-base";
-
-    expectedHrsEl.textContent = expectedTHHrs.toFixed(1) + " hrs";
-    actualHrsEl.textContent   = actualHrs.toFixed(1) + " hrs";
-
-    if (Math.abs(hrsDiff) < 0.05) {
+    expectedHrsEl.textContent = chk.expectedHours.toFixed(1) + " hrs";
+    actualHrsEl.textContent   = chk.actualHours.toFixed(1) + " hrs";
+    if (Math.abs(chk.hoursDiff) < 0.05) {
       hoursLabelEl.textContent = "Status";
-      hoursDiffEl.textContent  = "On Target ✓";
+      hoursDiffEl.textContent  = "On target ✓";
       hoursDiffEl.className    = "font-semibold text-emerald-400 text-base";
-    } else if (hrsDiff > 0) {
-      hoursLabelEl.textContent = "Overtime";
-      hoursDiffEl.textContent  = "+" + hrsDiff.toFixed(1) + " hrs";
+    } else if (chk.hoursDiff > 0) {
+      hoursLabelEl.textContent = "Extra hours";
+      hoursDiffEl.textContent  = "+" + chk.hoursDiff.toFixed(1) + " hrs";
       hoursDiffEl.className    = "font-semibold text-emerald-400 text-base";
     } else {
-      hoursLabelEl.textContent = "Missing Hours";
-      hoursDiffEl.textContent  = hrsDiff.toFixed(1) + " hrs";
+      hoursLabelEl.textContent = "Missing hours";
+      hoursDiffEl.textContent  = chk.hoursDiff.toFixed(1) + " hrs";
       hoursDiffEl.className    = "font-semibold text-rose-400 text-base";
     }
-
     actualPaySec.classList.remove("hidden");
   } else {
     actualPaySec.classList.add("hidden");
   }
 
-  payExpenses.textContent  = fmt(totalExpenses);
-  // Show savings in pay summary
-  const paySavingsEl = document.getElementById("paySavings");
-  if (paySavingsEl) paySavingsEl.textContent = fmt(totalSaved);
-  payBalance.textContent   = fmt(balance);
-  payBalance.className     = balance >= 0
-    ? "font-semibold text-emerald-400 text-base"
-    : "font-semibold text-rose-400 text-base";
+  // ── This month: money in (recorded, or estimated from pay) minus spending and savings ──
+  const breakdown = Finance.monthlyBreakdown({
+    settings: income,
+    family: loadFamily(),
+    incomeEntries: loadIncomeEntries(),
+    expenses: allExpenses,
+    actualPayMap: loadActualPayMap(),
+  });
+  const cur = breakdown.rows[0];
+  const savedThisMonth = Finance.sum(allSavings.filter((e) => (e.date || "").startsWith(curMonthKey)));
+  const balance = Finance.currency(cur.leftOver).subtract(savedThisMonth).value;
+  const home = breakdown.household;
+  const pctOf = (v) => { const p = Finance.pct(v, cur.totalIncome); return p == null ? "" : ` · ${p}%`; };
+
+  document.getElementById("payMonthIncome").textContent = fmt(Finance.sum([cur.netPay, cur.otherIncome]));
+  document.getElementById("payMonthIncomeNote").textContent =
+    cur.payFrom === "recorded" ? "recorded" : cur.payFrom === "typed" ? "from net pay typed" : "estimated";
+  document.getElementById("payPartnerRow").classList.toggle("hidden", !home.partnerWorking);
+  document.getElementById("payPartner").textContent = fmt(cur.partnerPay);
+  document.getElementById("payHousehold").textContent = fmt(cur.totalIncome);
+  document.getElementById("payHouseholdLabel").textContent = home.people > 1 ? `Household income (${home.people} people)` : "Total income";
+  payExpenses.textContent = "-" + fmt(cur.totalExp) + pctOf(cur.totalExp);
+  document.getElementById("paySavings").textContent = "-" + fmt(savedThisMonth) + pctOf(savedThisMonth);
+  document.getElementById("payFamilyRows").innerHTML = cur.allocations.map((a) => `
+    <div class="flex justify-between">
+      <span class="text-slate-300">Set aside for ${escHtml(a.who)} <span class="text-slate-500">${a.pct}% of your income</span></span>
+      <span class="money font-semibold text-violet-400">-${fmt(a.amount)}</span>
+    </div>`).join("");
+  payBalance.textContent  = fmt(balance) + pctOf(balance);
+  payBalance.className    = "money font-semibold text-base " + (balance >= 0 ? "text-emerald-400" : "text-rose-400");
+  const perRow = document.getElementById("payPerPersonRow");
+  perRow.classList.toggle("hidden", home.people < 2);
+  document.getElementById("payPerPersonLabel").textContent = `Left per person (÷ ${home.people})`;
+  document.getElementById("payPerPerson").textContent = fmt(Finance.perPerson(balance, home.people));
 
   paySummary.classList.remove("hidden");
-  renderSavingsProjection(curMonthExpenses, allExpenses);
+  renderSavingsProjection(breakdown);
 }
 
-// ── Savings projection ────────────────────────
-const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+// ── Monthly breakdown table ───────────────────
+const MONTH_NAMES = Finance.MONTHS;
 
-function renderSavingsProjection(curMonthExpenses, allExpenses) {
-  // allExpenses already has Savings filtered out from refreshPaySummary
-  const now       = new Date();
-  const curMonth  = now.getMonth();
-  const curYear   = now.getFullYear();
-  const income    = loadIncome();
-  if (!income) return;
-
-  const { rate, hours, period } = income;
-  const dailyPay   = rate * hours;
-  const periodDays = period === "fortnightly" ? 10 : 5;
-  const expectedGross = dailyPay * periodDays;
-  const expectedDed   = expectedGross * 0.08;
-  const expectedNet   = expectedGross - expectedDed;
-  const monthlyConvert = period === "fortnightly" ? (52 / 12 / 2) : (52 / 12);
-
-  // Expected monthly values (default for months with no override)
-  const expMonthlyGross = expectedGross * monthlyConvert;
-  const expMonthlyDed   = expMonthlyGross * 0.08;
-  const expMonthlyNet   = expMonthlyGross - expMonthlyDed;
-
-  // Load per-month actual pay overrides
-  const actualPayMap = loadActualPayMap();
-
-  // Build a map of monthly expenses by category
-  const monthCatMap = {};  // { "2026-02": { Food: 120, Transport: 50 } }
-  const allCats = new Set();
-  allExpenses.forEach((e) => {
-    const key = e.date.slice(0, 7);
-    if (!monthCatMap[key]) monthCatMap[key] = {};
-    monthCatMap[key][e.category] = (monthCatMap[key][e.category] || 0) + e.amount;
-    allCats.add(e.category);
-  });
-  const catList = [...allCats].sort();
-
-  // Monthly total expense map
-  const monthExpMap = {};
-  allExpenses.forEach((e) => {
-    const key = e.date.slice(0, 7);
-    monthExpMap[key] = (monthExpMap[key] || 0) + e.amount;
-  });
-
-  // Average expense per category for future projection
-  const recordedKeys = Object.keys(monthExpMap);
-  const avgCatExp = {};
-  catList.forEach((cat) => {
-    let total = 0;
-    recordedKeys.forEach((k) => {
-      total += (monthCatMap[k] && monthCatMap[k][cat]) || 0;
-    });
-    avgCatExp[cat] = recordedKeys.length ? total / recordedKeys.length : 0;
-  });
-  const avgTotalExp = recordedKeys.length
-    ? recordedKeys.reduce((s, k) => s + monthExpMap[k], 0) / recordedKeys.length
-    : curMonthExpenses;
-
-  // Build table header
+function renderSavingsProjection({ catList, rows, totals, yearly, household }) {
+  const word = yearly.periods === 52 ? "week" : "fortnight";
+  document.getElementById("yearLine").textContent =
+    `Pay ${fmt(yearly.period.gross)} a ${word} × ${yearly.periods} = ${fmt(yearly.year.gross)} a year ÷ 12 = ${fmt(yearly.month.gross)} a month gross, ${fmt(yearly.month.net)} take-home after FNPF.`;
+  const showPartner = household.partnerWorking;
+  const showAside = household.shares.length > 0;
+  const pctTag = (p) => (p == null ? "" : ` <span class="text-xs opacity-70">${p}%</span>`);
   const savingsHead = document.getElementById("savingsHead");
   savingsHead.innerHTML = `
     <tr>
-      <th class="text-left px-3 py-2 sticky left-0 bg-slate-800/90 z-10">Month</th>
-      <th class="text-right px-3 py-2 text-violet-300">Net Pay</th>
-      <th class="text-right px-3 py-2 text-emerald-300">Gross Pay</th>
-      <th class="text-right px-3 py-2 text-rose-300">FNPF 8%</th>
-      <th class="text-right px-3 py-2 text-emerald-300">Net Income</th>
-      ${catList.map((c) => `<th class="text-right px-3 py-2 text-amber-300">${escHtml(c)}</th>`).join("")}
-      <th class="text-right px-3 py-2 text-rose-300">Total Exp.</th>
-      <th class="text-right px-3 py-2 text-sky-300">Saved</th>
-      <th class="text-right px-3 py-2 text-sky-300">Cumulative</th>
+      <th class="text-left px-3 py-2 sticky left-0 bg-slate-800 z-10">Month</th>
+      <th class="text-right px-3 py-2" title="Type the net pay you got each pay period that month">Net pay / period</th>
+      <th class="text-right px-3 py-2">Gross pay</th>
+      <th class="text-right px-3 py-2">FNPF 8%</th>
+      <th class="text-right px-3 py-2">Net pay</th>
+      <th class="text-right px-3 py-2">Other income</th>
+      ${showPartner ? '<th class="text-right px-3 py-2">Partner pay</th>' : ""}
+      <th class="text-right px-3 py-2">Total in</th>
+      ${catList.map((c) => `<th class="text-right px-3 py-2">${escHtml(c)}</th>`).join("")}
+      <th class="text-right px-3 py-2">Total spent</th>
+      ${showAside ? '<th class="text-right px-3 py-2">Family set aside</th>' : ""}
+      <th class="text-right px-3 py-2">Left over</th>
+      <th class="text-right px-3 py-2">Running total</th>
     </tr>`;
 
-  // Build rows
-  const labels = [];
-  const savedArr = [];
-  const cumulArr = [];
-  let cumulative = 0;
-  let rowsHtml = "";
-
-  for (let m = curMonth; m <= 11; m++) {
-    const key = `${curYear}-${String(m + 1).padStart(2, "0")}`;
-    const isCurrent = m === curMonth;
-    const hasData   = monthExpMap[key] != null;
-
-    // Compute this month's income (check for actual pay override)
-    const mActual = actualPayMap[key];
-    let monthlyGrossDisplay, monthlyDedDisplay, monthlyNetDisplay;
-    if (mActual != null && mActual > 0) {
-      // Actual pay is net (after 8%), convert to period then to monthly
-      monthlyNetDisplay   = mActual * monthlyConvert;
-      monthlyGrossDisplay = monthlyNetDisplay / 0.92;
-      monthlyDedDisplay   = monthlyGrossDisplay * 0.08;
-    } else {
-      monthlyGrossDisplay = expMonthlyGross;
-      monthlyDedDisplay   = expMonthlyDed;
-      monthlyNetDisplay   = expMonthlyNet;
-    }
-
-    // Per-category expenses
-    const catCells = catList.map((cat) => {
-      let val;
-      if (isCurrent || hasData) {
-        val = (monthCatMap[key] && monthCatMap[key][cat]) || 0;
-      } else {
-        val = avgCatExp[cat];
-      }
-      return { cat, val };
-    });
-
-    const totalExp = isCurrent
-      ? curMonthExpenses
-      : (hasData ? monthExpMap[key] : avgTotalExp);
-    const saved = monthlyNetDisplay - totalExp;
-    cumulative += saved;
-
-    labels.push(MONTH_NAMES[m]);
-    savedArr.push(Math.round(saved * 100) / 100);
-    cumulArr.push(Math.round(cumulative * 100) / 100);
-
-    const isProjected = !isCurrent && !hasData;
-
-    rowsHtml += `
-    <tr class="border-t border-slate-700 ${isProjected ? 'text-slate-400 italic' : ''}">
-      <td class="px-3 py-2 font-medium sticky left-0 bg-slate-900/90 z-10">
-        ${MONTH_NAMES[m]} ${curYear}
-        ${isProjected ? '<span class="text-xs text-slate-500 not-italic ml-1">(est.)</span>' : ''}
+  savingsBody.innerHTML = rows.map((r) => `
+    <tr class="border-t border-slate-700 ${r.estimated ? "text-slate-400" : ""}">
+      <td class="px-3 py-2 font-medium sticky left-0 bg-slate-900 z-10 whitespace-nowrap">
+        ${r.label}${r.estimated ? ' <span class="text-xs text-slate-500 ml-1">est.</span>' : ""}
       </td>
       <td class="px-3 py-2 text-right">
-        <input type="number" step="0.01" min="0" data-month="${key}"
-          class="actual-pay-input w-20 text-right rounded bg-slate-800 border border-slate-600 px-1 py-0.5 text-xs text-violet-300"
-          placeholder="—" value="${mActual != null ? mActual : ''}" />
+        <input type="number" step="0.01" min="0" data-month="${r.key}"
+          class="actual-pay-input field !w-24 !py-1 !px-2 text-right money text-xs"
+          placeholder="—" value="${r.payOverride != null ? r.payOverride : ""}"
+          aria-label="Net pay per period, ${r.label}" ${r.payFrom === "recorded" ? 'title="Wages recorded under Income are used for this month"' : ""} />
       </td>
-      <td class="px-3 py-2 text-right text-emerald-300">${fmt(monthlyGrossDisplay)}</td>
-      <td class="px-3 py-2 text-right text-rose-300">-${fmt(monthlyDedDisplay)}</td>
-      <td class="px-3 py-2 text-right font-semibold text-emerald-400">${fmt(monthlyNetDisplay)}</td>
-      ${catCells.map((c) =>
-        `<td class="px-3 py-2 text-right ${c.val > 0 ? 'text-amber-300' : 'text-slate-600'}">${c.val > 0 ? '-' + fmt(c.val) : '—'}</td>`
-      ).join("")}
-      <td class="px-3 py-2 text-right font-semibold text-rose-400">-${fmt(totalExp)}</td>
-      <td class="px-3 py-2 text-right font-semibold ${saved >= 0 ? 'text-sky-400' : 'text-rose-400'}">${fmt(saved)}</td>
-      <td class="px-3 py-2 text-right font-bold ${cumulative >= 0 ? 'text-sky-300' : 'text-rose-400'}">${fmt(cumulative)}</td>
-    </tr>`;
-  }
-
-  savingsBody.innerHTML = rowsHtml;
+      <td class="px-3 py-2 text-right money">${fmt(r.gross)}</td>
+      <td class="px-3 py-2 text-right money text-rose-400">-${fmt(r.fnpf)}</td>
+      <td class="px-3 py-2 text-right money font-semibold text-emerald-400">${fmt(r.netPay)}${r.payFrom === "recorded" ? ' <span class="text-xs text-slate-500">rec.</span>' : ""}</td>
+      <td class="px-3 py-2 text-right money">${r.otherIncome ? fmt(r.otherIncome) : "—"}</td>
+      ${showPartner ? `<td class="px-3 py-2 text-right money">${fmt(r.partnerPay)}</td>` : ""}
+      <td class="px-3 py-2 text-right money font-semibold">${fmt(r.totalIncome)}</td>
+      ${catList.map((c) => `<td class="px-3 py-2 text-right money ${r.cats[c] > 0 ? "" : "text-slate-500"}">${r.cats[c] > 0 ? "-" + fmt(r.cats[c]) + pctTag(Finance.pct(r.cats[c], r.totalIncome)) : "—"}</td>`).join("")}
+      <td class="px-3 py-2 text-right money font-semibold text-rose-400">-${fmt(r.totalExp)}${pctTag(r.spentPct)}</td>
+      ${showAside ? `<td class="px-3 py-2 text-right money text-violet-400" title="${escHtml(r.allocations.map((a) => `${a.who} ${a.pct}%: ${fmt(a.amount)}`).join(", "))}">-${fmt(r.setAside)}</td>` : ""}
+      <td class="px-3 py-2 text-right money font-semibold ${r.leftOver >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmt(r.leftOver)}${pctTag(r.leftPct)}</td>
+      <td class="px-3 py-2 text-right money font-bold ${r.cumulative >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmt(r.cumulative)}</td>
+    </tr>`).join("");
+  // Totals row for the 12 months
+  const T = totals;
+  savingsBody.insertAdjacentHTML("beforeend", `
+    <tr class="border-t-2 border-slate-600 font-bold bg-slate-800/60">
+      <td class="px-3 py-2 sticky left-0 bg-slate-800 z-10 whitespace-nowrap">12 months</td>
+      <td class="px-3 py-2"></td>
+      <td class="px-3 py-2 text-right money">${fmt(T.gross)}</td>
+      <td class="px-3 py-2 text-right money text-rose-400">-${fmt(T.fnpf)}</td>
+      <td class="px-3 py-2 text-right money text-emerald-400">${fmt(T.netPay)}</td>
+      <td class="px-3 py-2 text-right money">${T.otherIncome ? fmt(T.otherIncome) : "—"}</td>
+      ${showPartner ? `<td class="px-3 py-2 text-right money">${fmt(T.partnerPay)}</td>` : ""}
+      <td class="px-3 py-2 text-right money">${fmt(T.totalIncome)}</td>
+      ${catList.map((c) => `<td class="px-3 py-2 text-right money">${T.cats[c] > 0 ? "-" + fmt(T.cats[c]) : "—"}</td>`).join("")}
+      <td class="px-3 py-2 text-right money text-rose-400">-${fmt(T.totalExp)}${pctTag(T.spentPct)}</td>
+      ${showAside ? `<td class="px-3 py-2 text-right money text-violet-400">-${fmt(T.setAside)}</td>` : ""}
+      <td class="px-3 py-2 text-right money ${T.leftOver >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmt(T.leftOver)}${pctTag(T.leftPct)}</td>
+      <td class="px-3 py-2"></td>
+    </tr>`);
   savingsProj.classList.remove("hidden");
 
-  // Render Savings Growth chart from the actual savings table data
   renderSavingsChart();
 }
 
 let savingsChart = null;
 
+/** Savings growth: running total over time (by day for the first two months, then by month). */
 function renderSavingsChart() {
-  const entries = loadSavings();
+  const entries = loadSavings().filter((e) => e.date).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const canvas = document.getElementById("savingsChart");
+  if (savingsChart) { savingsChart.destroy(); savingsChart = null; }
+  const total = Finance.sum(entries);
+  Motion.money(document.getElementById("saveTotal"), total, fmt);
   if (!entries.length) {
-    if (savingsChart) { savingsChart.destroy(); savingsChart = null; }
+    document.getElementById("saveSub").textContent = "";
+    emptyChart(canvas, "Add savings to watch your total grow.");
     return;
   }
+  emptyChart(canvas, "");
+  const t = chartTheme();
+  const first = entries[0].date, end = todayStr() > entries[entries.length - 1].date ? todayStr() : entries[entries.length - 1].date;
+  const span = isoDayDiff(first, end);
+  let labels, points, tips;
+  if (span <= 62) {
+    const days = daysBetween(first, end);
+    const byDay = {};
+    entries.forEach((e) => (byDay[e.date] = Finance.currency(byDay[e.date] || 0).add(e.amount).value));
+    let run = Finance.currency(0);
+    points = days.map((d) => (run = run.add(byDay[d] || 0)).value);
+    labels = days.map(shortDate);
+    tips = days.map(fmtDate);
+  } else {
+    const months = [];
+    const [fy, fm] = first.split("-").map(Number);
+    const [ey, em] = end.split("-").map(Number);
+    for (let y = fy, m = fm; y < ey || (y === ey && m <= em); m === 12 ? (y++, m = 1) : m++) months.push(`${y}-${String(m).padStart(2, "0")}`);
+    const byMonth = {};
+    entries.forEach((e) => { const k = e.date.slice(0, 7); byMonth[k] = Finance.currency(byMonth[k] || 0).add(e.amount).value; });
+    let run = Finance.currency(0);
+    points = months.map((k) => (run = run.add(byMonth[k] || 0)).value);
+    labels = months.map((k) => MONTH_NAMES[+k.slice(5) - 1].slice(0, 3) + " " + k.slice(2, 4));
+    tips = months.map((k) => MONTH_NAMES[+k.slice(5) - 1] + " " + k.slice(0, 4));
+  }
+  const thisMonth = Finance.sum(entries.filter((e) => e.date.slice(0, 7) === todayStr().slice(0, 7)));
+  document.getElementById("saveSub").textContent = `${fmt(thisMonth)} this month · since ${shortDate(first)}`;
 
-  // Group savings by month
-  const monthMap = {};
-  entries.forEach((e) => {
-    const key = e.date.slice(0, 7); // "2026-02"
-    monthMap[key] = (monthMap[key] || 0) + e.amount;
-  });
-
-  const sortedKeys = Object.keys(monthMap).sort();
-  const labels = sortedKeys.map((k) => {
-    const [y, m] = k.split("-");
-    return MONTH_NAMES[parseInt(m, 10) - 1] + " " + y;
-  });
-  const monthlyArr = sortedKeys.map((k) => Math.round(monthMap[k] * 100) / 100);
-
-  // Cumulative
-  const cumulArr = [];
-  let cumul = 0;
-  monthlyArr.forEach((v) => { cumul += v; cumulArr.push(Math.round(cumul * 100) / 100); });
-
-  if (savingsChart) savingsChart.destroy();
-  savingsChart = new Chart(document.getElementById("savingsChart"), {
-    type: "bar",
-    data: {
-      labels,
-      datasets: [
-        {
-          label: "Monthly Saved",
-          data: monthlyArr,
-          backgroundColor: "rgba(52,211,153,0.4)",
-          borderColor: "#34d399",
-          borderWidth: 1,
-          borderRadius: 4,
-          order: 2,
-        },
-        {
-          label: "Cumulative Savings",
-          data: cumulArr,
-          type: "line",
-          borderColor: "#34d399",
-          backgroundColor: "rgba(52,211,153,0.1)",
-          fill: true,
-          tension: 0.3,
-          pointRadius: 4,
-          pointBackgroundColor: "#34d399",
-          order: 1,
-        },
-      ],
-    },
+  savingsChart = new Chart(canvas, {
+    type: "line",
+    data: { labels, datasets: [{
+      label: "Saved so far", data: points,
+      borderColor: t.line, borderWidth: 2, stepped: "before",
+      fill: true,
+      backgroundColor: (ctx) => {
+        const a = ctx.chart.chartArea;
+        if (!a) return t.lineFill;
+        const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+        g.addColorStop(0, t.lineFill); g.addColorStop(1, "rgba(0,0,0,0)");
+        return g;
+      },
+      pointRadius: (ctx) => (ctx.dataIndex === points.length - 1 ? 4 : 0),
+      pointBackgroundColor: t.line, pointBorderColor: t.card, pointBorderWidth: 2,
+      pointHoverRadius: 5, pointHitRadius: 12,
+    }] },
     options: {
-      scales: {
-        x: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
-        y: {
-          beginAtZero: true,
-          ticks: { color: "#94a3b8", callback: (v) => "FJ$" + v },
-          grid: { color: "#1e293b" },
-        },
-      },
-      plugins: {
-        legend: { labels: { color: "#cbd5e1" } },
-      },
+      ...chartBase(t),
+      scales: chartScales(t, { ticks: { color: t.tick, maxRotation: 0, autoSkip: true, maxTicksLimit: 5, font: { family: "Inter", size: 11 } } }),
+      plugins: { ...chartBase(t).plugins, tooltip: { ...chartBase(t).plugins.tooltip, callbacks: {
+        title: (items) => tips[items[0].dataIndex],
+        label: (c) => `Saved so far ${fmt(c.parsed.y)}`,
+      } } },
     },
   });
 }
@@ -1086,16 +1416,20 @@ categoryKind.addEventListener("change", renderCategories);
 
 addCatBtn.addEventListener("click", () => {
   const name = newCatInput.value.trim();
-  if (!name) return;
+  if (!name) return Motion.replay(newCatInput, "shake"), newCatInput.focus();
   const isIncome = categoryKind.value === "income";
   const cats = isIncome ? loadIncomeCategories() : loadCategories();
   if (cats.some((c) => c.toLowerCase() === name.toLowerCase())) {
-    return alert("Category already exists.");
+    Motion.replay(newCatInput, "shake");
+    return Motion.toast(`"${name}" is already a category.`, { kind: "warn" });
   }
   cats.push(name);
   isIncome ? saveIncomeCategories(cats) : saveCategories(cats);
   newCatInput.value = "";
   renderCategories();
+  const added = categoryList.lastElementChild;
+  if (added) { added.classList.add("row-new"); added.scrollIntoView({ block: "nearest", behavior: Motion.reduced() ? "auto" : "smooth" }); }
+  Motion.toast(`Added "${name}"`);
 });
 
 newCatInput.addEventListener("keydown", (e) => {
@@ -1106,15 +1440,18 @@ categoryList.addEventListener("click", (e) => {
   const btn = e.target.closest(".remove-cat");
   if (!btn) return;
   const catName = btn.dataset.cat;
-  if (categoryKind.value === "income") {
-    saveIncomeCategories(loadIncomeCategories().filter((c) => c !== catName));
-  } else {
-    saveCategories(loadCategories().filter((c) => c !== catName));
-    const budgets = loadBudgets();
-    if (catName in budgets) { delete budgets[catName]; saveBudgets(budgets); }
-  }
-  renderCategories();
-  render();
+  Motion.leave(btn.closest("li"), () => {
+    if (categoryKind.value === "income") {
+      saveIncomeCategories(loadIncomeCategories().filter((c) => c !== catName));
+    } else {
+      saveCategories(loadCategories().filter((c) => c !== catName));
+      const budgets = loadBudgets();
+      if (catName in budgets) { delete budgets[catName]; saveBudgets(budgets); }
+    }
+    renderCategories();
+    render();
+    Motion.toast(`Removed "${catName}"`);
+  });
 });
 
 categoryList.addEventListener("change", (e) => {
@@ -1126,6 +1463,7 @@ categoryList.addEventListener("change", (e) => {
   else delete budgets[input.dataset.cat];
   saveBudgets(budgets);
   renderMonthSummary();
+  Motion.toast(v > 0 ? `${input.dataset.cat} budget set to ${fmt(v)} a month` : `${input.dataset.cat} budget removed`);
 });
 
 // ── Init ──────────────────────────────────────
@@ -1172,20 +1510,16 @@ if (!localStorage.getItem(INCOME_CAT_KEY)) saveIncomeCategories(DEFAULT_INCOME_C
 renderCategories();
 
 // Restore saved income settings into form
-const _savedIncome = loadIncome();
-if (_savedIncome) {
-  hourlyRate.value  = _savedIncome.rate;
-  hoursPerDay.value = _savedIncome.hours;
-  payPeriod.value   = _savedIncome.period;
-  // Migrate old single actualPay to per-month if present
-  if (_savedIncome.actualPay) {
-    const curKey = thisMonthStr();
-    if (!getActualPay(curKey)) setActualPay(curKey, _savedIncome.actualPay);
-    const migrated = { ..._savedIncome };
-    delete migrated.actualPay;
-    localStorage.setItem(INCOME_KEY, JSON.stringify(migrated));
+// Older saves kept a single actualPay; move it to this month.
+(function migrateActualPay() {
+  const raw = readIncomeSettings();
+  if (raw.actualPay) {
+    if (!getActualPay(thisMonthStr())) setActualPay(thisMonthStr(), raw.actualPay);
+    delete raw.actualPay;
+    localStorage.setItem(INCOME_KEY, JSON.stringify(raw));
   }
-}
+})();
+fillPayForm();
 // Restore current month's actual pay into the form field
 const _curActual = getActualPay(thisMonthStr());
 if (_curActual) actualPayInput.value = _curActual;
@@ -1238,9 +1572,9 @@ document.getElementById("exportPDF").addEventListener("click", () => {
     pdf.setFontSize(9); pdf.setFont("helvetica", "normal"); rr([148, 163, 184]);
     pdf.text("Generated " + new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" }), mx, 20);
     const allExp = load().filter((e) => e.category !== "Savings");
-    const gTotal = allExp.reduce((s, e) => s + e.amount, 0);
+    const gTotal = allExp.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
     const allSav = loadSavings();
-    const sTotal = allSav.reduce((s, e) => s + e.amount, 0);
+    const sTotal = allSav.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
     pdf.setFontSize(11); rr(white); pdf.setFont("helvetica", "bold");
     pdf.text("Total Expenses: " + $(gTotal), pageW - mx, 13, { align: "right" });
     pdf.setFontSize(9); rr(green);
@@ -1314,7 +1648,7 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       const rows = loadAccount(key)
         .sort((a, b) => (b.date > a.date ? 1 : -1))
         .map((e) => [e.date, e.description, $(e.amount)]);
-      const total = loadAccount(key).reduce((s, e) => s + e.amount, 0);
+      const total = loadAccount(key).reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
       if (rows.length) {
         sectionTitle(label + "  —  Balance: " + $(total));
         pdf.autoTable({
@@ -1339,30 +1673,35 @@ document.getElementById("exportPDF").addEventListener("click", () => {
     const income = loadIncome();
     if (income && allExp.length) {
       sectionTitle("Pay Summary");
-      const { rate, hours, period } = income;
-      const daily = rate * hours;
-      const days  = period === "fortnightly" ? 10 : 5;
-      const gross = daily * days;
-      const ded   = gross * 0.08;
-      const net   = gross - ded;
+      const { period } = income;
+      const pay = Finance.payPeriod(income);
       const curKey = thisMonthStr();
       const actual = getActualPay(curKey);
-      const effective = (actual != null && actual > 0) ? actual : net;
-      const balance   = effective - gTotal - sTotal;
+      const bd = Finance.monthlyBreakdown({
+        settings: income, family: loadFamily(), incomeEntries: loadIncomeEntries(),
+        expenses: allExp, actualPayMap: loadActualPayMap(),
+      });
+      const cm = bd.rows[0];
+      const savedCm = Finance.sum(allSav.filter((e) => (e.date || "").startsWith(curKey)));
+      const balance = Finance.currency(cm.leftOver).subtract(savedCm).value;
+      const pc = (v) => { const p = Finance.pct(v, cm.totalIncome); return p == null ? "" : ` (${p}%)`; };
 
       const payRows = [
-        ["Daily Pay",          $(daily)],
-        ["Gross Pay (" + (period === "fortnightly" ? "Fortnightly" : "Weekly") + ")", $(gross)],
-        ["FNPF 8%",            "-" + $(ded)],
-        ["Net Pay (Expected)", $(net)],
+        ["Daily Pay",          $(pay.daily)],
+        ["Gross Pay (" + (period === "fortnightly" ? "Fortnightly" : "Weekly") + ")", $(pay.gross)],
+        ["FNPF 8%",            "-" + $(pay.fnpf)],
+        ["Net Pay (Expected)", $(pay.net)],
       ];
       if (actual != null && actual > 0) {
+        const diff = Finance.currency(actual).subtract(pay.net).value;
         payRows.push(["Net Pay Received", $(actual)]);
-        payRows.push(["Difference", (actual - net >= 0 ? "+" : "") + $(actual - net)]);
+        payRows.push(["Difference", (diff >= 0 ? "+" : "") + $(diff)]);
       }
-      payRows.push(["Total Expenses", "-" + $(gTotal)]);
-      payRows.push(["Total Savings", "-" + $(sTotal)]);
-      payRows.push(["Balance Remaining", $(balance)]);
+      payRows.push(["Income This Month", $(cm.totalIncome)]);
+      payRows.push(["Spent This Month", "-" + $(cm.totalExp) + pc(cm.totalExp)]);
+      cm.allocations.forEach((al) => payRows.push(["Set aside: " + al.who + " (" + al.pct + "%)", "-" + $(al.amount)]));
+      payRows.push(["Saved This Month", "-" + $(savedCm) + pc(savedCm)]);
+      payRows.push(["Left This Month", $(balance) + pc(balance)]);
 
       pdf.autoTable({
         startY: y,
@@ -1378,11 +1717,11 @@ document.getElementById("exportPDF").addEventListener("click", () => {
         didDrawCell: (data) => {
           if (data.column.index === 1 && data.section === "body") {
             const label = payRows[data.row.index][0];
-            if (label.includes("FNPF") || label.includes("Expenses") || label === "Total Savings")
+            if (label.includes("FNPF") || label.startsWith("Spent") || label.startsWith("Saved") || label.startsWith("Set aside"))
               data.cell.styles.textColor = red;
-            else if (label.includes("Net Pay") || label === "Daily Pay")
+            else if (label.includes("Net Pay") || label === "Daily Pay" || label.startsWith("Income"))
               data.cell.styles.textColor = green;
-            else if (label === "Balance Remaining")
+            else if (label === "Left This Month")
               data.cell.styles.textColor = balance >= 0 ? green : red;
           }
         },
@@ -1392,31 +1731,7 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       // ══════════════════════════════════════════
       // 3. MONTHLY BREAKDOWN
       // ══════════════════════════════════════════
-      sectionTitle("Monthly Breakdown (till Dec)");
-
-      const now = new Date();
-      const curMonth = now.getMonth();
-      const curYear  = now.getFullYear();
-      const dailyPay = rate * hours;
-      const periodDays = period === "fortnightly" ? 10 : 5;
-      const eGross = dailyPay * periodDays;
-      const monthlyConvert = period === "fortnightly" ? (52 / 12 / 2) : (52 / 12);
-      const expMG = eGross * monthlyConvert;
-      const expMD = expMG * 0.08;
-      const expMN = expMG - expMD;
-      const actualPayMap = loadActualPayMap();
-
-      // Build expense data
-      const monthCatMap = {}; const allCats = new Set();
-      allExp.forEach((e) => { const k = e.date.slice(0, 7); if (!monthCatMap[k]) monthCatMap[k] = {}; monthCatMap[k][e.category] = (monthCatMap[k][e.category] || 0) + e.amount; allCats.add(e.category); });
-      const catList = [...allCats].sort();
-      const monthExpMap = {};
-      allExp.forEach((e) => { const k = e.date.slice(0, 7); monthExpMap[k] = (monthExpMap[k] || 0) + e.amount; });
-      const recKeys = Object.keys(monthExpMap);
-      const avgCE = {};
-      catList.forEach((cat) => { let t = 0; recKeys.forEach((k) => { t += (monthCatMap[k] && monthCatMap[k][cat]) || 0; }); avgCE[cat] = recKeys.length ? t / recKeys.length : 0; });
-      const avgTE = recKeys.length ? recKeys.reduce((s, k) => s + monthExpMap[k], 0) / recKeys.length : gTotal;
-      const cmExp = allExp.filter((e) => e.date.startsWith(curKey)).reduce((s, e) => s + e.amount, 0);
+      sectionTitle("Monthly Breakdown (next 12 months)");
 
       // Switch to landscape for the wide breakdown table
       pdf.addPage("a4", "landscape");
@@ -1425,34 +1740,33 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       pdf.setFillColor(mid[0], mid[1], mid[2]);
       pdf.roundedRect(mx, y, lPageW - mx * 2, 8, 2, 2, "F");
       pdf.setFontSize(11); pdf.setFont("helvetica", "bold"); rr(brand);
-      pdf.text("Monthly Breakdown (till Dec)", mx + 3, y + 5.5);
+      pdf.text("Monthly Breakdown (next 12 months)", mx + 3, y + 5.5);
       y += 12;
 
-      const breakHead = ["Month", "Net Pay", "Gross Pay", "FNPF 8%", "Net Income", ...catList, "Total Exp.", "Saved", "Cumulative"];
-      const breakRows = [];
-      let cumul = 0;
-      for (let m = curMonth; m <= 11; m++) {
-        const mKey = `${curYear}-${String(m + 1).padStart(2, "0")}`;
-        const isCur = m === curMonth; const hasD = monthExpMap[mKey] != null;
-        const mAct = actualPayMap[mKey];
-        let mG, mD, mN;
-        if (mAct != null && mAct > 0) { mN = mAct * monthlyConvert; mG = mN / 0.92; mD = mG * 0.08; }
-        else { mG = expMG; mD = expMD; mN = expMN; }
-        const tExp = isCur ? cmExp : (hasD ? monthExpMap[mKey] : avgTE);
-        const saved = mN - tExp; cumul += saved;
-        const catVals = catList.map((cat) => {
-          const v = (isCur || hasD) ? ((monthCatMap[mKey] && monthCatMap[mKey][cat]) || 0) : avgCE[cat];
-          return v > 0 ? "-" + $(v) : "—";
-        });
-        const isPrj = !isCur && !hasD;
-        breakRows.push([
-          MONTH_NAMES[m] + " " + curYear + (isPrj ? " (est.)" : ""),
-          mAct != null ? $(mAct) : "—",
-          $(mG), "-" + $(mD), $(mN),
-          ...catVals,
-          "-" + $(tExp), $(saved), $(cumul),
-        ]);
-      }
+      const catList = bd.catList;
+      const fam = bd.household;
+      const breakHead = ["Month", "Net Pay / Period", "Gross Pay", "FNPF 8%", "Net Pay", "Other Income",
+        ...(fam.partnerWorking ? ["Partner Pay"] : []), "Total In", ...catList, "Total Exp.",
+        ...(fam.shares.length ? ["Family Set Aside"] : []), "Left Over", "Cumulative"];
+      const breakRows = bd.rows.map((r) => [
+        r.label + (r.estimated ? " (est.)" : ""),
+        r.payOverride != null ? $(r.payOverride) : "—",
+        $(r.gross), "-" + $(r.fnpf), $(r.netPay), r.otherIncome ? $(r.otherIncome) : "—",
+        ...(fam.partnerWorking ? [$(r.partnerPay)] : []),
+        $(r.totalIncome),
+        ...catList.map((c) => (r.cats[c] > 0 ? "-" + $(r.cats[c]) : "—")),
+        "-" + $(r.totalExp) + (r.spentPct != null ? " (" + r.spentPct + "%)" : ""),
+        ...(fam.shares.length ? ["-" + $(r.setAside)] : []),
+        $(r.leftOver) + (r.leftPct != null ? " (" + r.leftPct + "%)" : ""),
+        $(r.cumulative),
+      ]);
+      const T = bd.totals;
+      breakRows.push([
+        "12 months", "", $(T.gross), "-" + $(T.fnpf), $(T.netPay), T.otherIncome ? $(T.otherIncome) : "—",
+        ...(fam.partnerWorking ? [$(T.partnerPay)] : []), $(T.totalIncome),
+        ...catList.map((c) => (T.cats[c] > 0 ? "-" + $(T.cats[c]) : "—")),
+        "-" + $(T.totalExp), ...(fam.shares.length ? ["-" + $(T.setAside)] : []), $(T.leftOver), "",
+      ]);
 
       pdf.autoTable({
         startY: y,
@@ -1472,10 +1786,10 @@ document.getElementById("exportPDF").addEventListener("click", () => {
           if (data.section !== "body" || data.column.index === 0) return;
           const ci = data.column.index;
           const hdr = breakHead[ci];
-          if (hdr === "Gross Pay" || hdr === "Net Income") data.cell.styles.textColor = green;
+          if (hdr === "Gross Pay" || hdr === "Net Pay" || hdr === "Total In") data.cell.styles.textColor = green;
           else if (hdr === "FNPF 8%" || hdr === "Total Exp.") data.cell.styles.textColor = red;
-          else if (hdr === "Net Pay") data.cell.styles.textColor = violet;
-          else if (hdr === "Saved" || hdr === "Cumulative") {
+          else if (hdr === "Net Pay / Period" || hdr === "Family Set Aside") data.cell.styles.textColor = violet;
+          else if (hdr === "Left Over" || hdr === "Cumulative") {
             const raw = parseFloat(data.cell.text[0].replace(/[^\d.-]/g, ""));
             data.cell.styles.textColor = raw >= 0 ? brand : red;
           }
@@ -1550,12 +1864,7 @@ render();
 /** Re-read everything from storage and redraw (used after cloud sync pulls data). */
 window.refreshAll = function () {
   renderCategories();
-  const inc = loadIncome();
-  if (inc) {
-    hourlyRate.value  = inc.rate;
-    hoursPerDay.value = inc.hours;
-    payPeriod.value   = inc.period;
-  }
+  fillPayForm();
   const curActual = getActualPay(thisMonthStr());
   actualPayInput.value = curActual || "";
   render();

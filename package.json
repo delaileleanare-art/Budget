@@ -1,0 +1,11 @@
+{
+  "name": "budget-fiji",
+  "private": true,
+  "description": "Budgeting app for Fijians (static site). This file is only for running the maths tests.",
+  "scripts": {
+    "test": "node --test tests/finance.test.js tests/challenge.test.js"
+  },
+  "devDependencies": {
+    "currency.js": "2.0.4"
+  }
+}
