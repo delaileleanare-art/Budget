@@ -297,6 +297,7 @@ function render() {
   }
 
   renderCharts(filtered);
+  renderPeriod();
   renderIncome();
   renderMonthSummary();
   renderSavings();
@@ -452,6 +453,79 @@ incomeBody.addEventListener("click", (e) => {
   deleteWithUndo(btn, btn.dataset.iid, loadIncomeEntries, saveIncomeEntries, "Income");
 });
 
+// ── This pay period (Home hero + step-by-step working) ──
+function shortDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-FJ", { day: "numeric", month: "short" });
+}
+
+function renderPeriod() {
+  const settings = loadIncome();
+  const fnLeft = document.getElementById("fnLeft");
+  const steps = document.getElementById("fnSteps");
+  const prompt = document.getElementById("paydayPrompt");
+  if (!settings) {
+    document.getElementById("fnTitle").textContent = "Set up your pay to start";
+    fnLeft.textContent = "FJ$—";
+    document.getElementById("fnPerDay").textContent = "Tap Edit pay and enter your fortnightly pay.";
+    document.getElementById("fnDates").textContent = "";
+    document.getElementById("fnMeter").style.width = "0%";
+    steps.innerHTML = `<li class="text-slate-400">Your fortnight's working shows here once your pay is set.</li>`;
+    document.getElementById("fnFnpf").textContent = "";
+    document.getElementById("fnPeriodChip").textContent = "";
+    prompt.hidden = true;
+    return;
+  }
+  const r = Finance.periodSummary({
+    settings,
+    family: loadFamily(),
+    incomeEntries: loadIncomeEntries(),
+    expenses: load().filter((e) => e.category !== "Savings"),
+    savings: loadSavings(),
+  });
+  const word = settings.period === "weekly" ? "week" : "fortnight";
+  const p = r.period;
+
+  document.getElementById("fnTitle").textContent = `Left to spend this ${word}`;
+  Motion.money(fnLeft, r.left, fmt);
+  fnLeft.classList.toggle("text-rose-200", r.left < 0);
+  document.getElementById("fnPerDay").textContent = r.left < 0
+    ? `${fmt(-r.left)} over for this ${word}`
+    : `${fmt(r.perDay)} a day for ${p.daysLeft} ${p.daysLeft === 1 ? "day" : "days"}` + (r.household.people > 1 ? ` · ${fmt(r.perPerson)} per person` : "");
+  document.getElementById("fnDates").textContent =
+    `${shortDate(p.start)} – ${shortDate(p.end)} · next payday ${shortDate(p.next)}` + (r.leftPct != null ? ` · ${Math.max(0, r.leftPct)}% left` : "");
+  const meterPct = r.totalIn > 0 ? Math.max(0, Math.min(100, (r.left / r.totalIn) * 100)) : 0;
+  requestAnimationFrame(() => (document.getElementById("fnMeter").style.width = meterPct.toFixed(1) + "%"));
+  document.getElementById("fnPeriodChip").textContent = `${shortDate(p.start)} – ${shortDate(p.end)}`;
+
+  // Step-by-step working with a running total
+  let run = Finance.currency(0);
+  steps.innerHTML = r.steps.map((st) => {
+    run = run.add(st.amount);
+    const neg = ["spent", "family", "saved"].includes(st.key);
+    const pc = st.key === "family" || !st.amount ? null : Finance.pct(Math.abs(st.amount), r.totalIn);
+    return `<li><span>${neg ? "−" : "+"} ${escHtml(st.label)}${neg && pc != null ? ` <span class="text-slate-500 text-xs">${pc}%</span>` : ""}</span>
+      <span class="money font-semibold ${neg ? "text-rose-400" : "text-emerald-400"}">${neg && st.amount ? "-" : ""}${fmt(Math.abs(st.amount))}<span class="run">${fmt(run.value)}</span></span></li>`;
+  }).join("") + `<li class="total"><span>= Left to spend</span><span class="money ${r.left < 0 ? "text-rose-400" : ""}">${fmt(r.left)}</span></li>`;
+
+  const e = r.expected;
+  document.getElementById("fnFnpf").textContent = r.payFrom === "recorded"
+    ? `Using the pay you recorded this ${word}. Expected take-home is ${fmt(e.net)} (gross ${fmt(e.gross)} − FNPF 8% ${fmt(e.fnpf)}).`
+    : `Take-home is after FNPF: gross ${fmt(e.gross)} − 8% (${fmt(e.fnpf)}) = ${fmt(e.net)}. Record your pay when it arrives to use the real amount.`;
+
+  // Payday prompt: this period's pay not recorded yet
+  prompt.hidden = r.payFrom === "recorded";
+  document.getElementById("paydayText").textContent = `Record ${fmt(e.net)} take-home for ${shortDate(p.start)}.`;
+  document.getElementById("paydayBtn").onclick = () => {
+    const entry = { id: genId(), description: `Pay · ${shortDate(p.start)}`, amount: e.net, date: p.start, category: "Wages / Salary" };
+    const list = loadIncomeEntries();
+    list.push(entry);
+    saveIncomeEntries(list);
+    afterAdd(document.getElementById("paydayPrompt"), entry, "Pay", loadIncomeEntries, saveIncomeEntries);
+    render();
+  };
+}
+
 // ── Monthly summary + category budgets ────────
 function renderMonthSummary() {
   const month = summaryMonth.value || thisMonthStr();
@@ -478,20 +552,12 @@ function renderMonthSummary() {
   document.getElementById("sumSavingsPct").textContent  = pctText(saved);
   const leftEl = document.getElementById("sumLeft");
   Motion.money(leftEl, left, fmt);
-  leftEl.classList.toggle("text-rose-200", left < 0);
+  leftEl.classList.toggle("text-rose-400", left < 0);
 
-  // Hero meter: share of this month's money still free to spend.
-  const meter = document.getElementById("leftMeter");
-  const note  = document.getElementById("leftNote");
-  if (meter && note) {
-    const pctLeft = income > 0 ? Math.max(0, Math.min(100, (left / income) * 100)) : 0;
-    requestAnimationFrame(() => (meter.style.width = pctLeft.toFixed(1) + "%"));
-    note.textContent = income <= 0
-      ? "Add your pay under Income to see what's left."
-      : left < 0
-        ? `You've gone ${fmt(-left)} over what came in this month.`
-        : `${Math.round(pctLeft)}% of ${fmt(income)} still free to spend` +
-          (aside > 0 ? `, after ${fmt(aside)} set aside for family.` : ".");
+  const note = document.getElementById("leftNote");
+  if (note) {
+    const p = Finance.pct(left, income);
+    note.textContent = p == null ? "" : (aside > 0 ? `${p}% · after ${fmt(aside)} for family` : `${p}% of money in`);
   }
 
   // Budgets
@@ -822,16 +888,75 @@ function readIncomeSettings() {
   try { return JSON.parse(localStorage.getItem(INCOME_KEY)) || {}; } catch { return {}; }
 }
 
-function saveIncome(rate, hours, period) {
+/** Save pay settings (see finance.js payPeriod for the shape), keeping the family profile. */
+function saveIncome(pay) {
   const prev = readIncomeSettings();
-  localStorage.setItem(INCOME_KEY, JSON.stringify({ ...prev, rate, hours, period }));
+  localStorage.setItem(INCOME_KEY, JSON.stringify({ ...prev, ...pay }));
 }
 
-/** Pay calculator settings, or null if the calculator hasn't been filled in. */
+/** Pay settings, or null if pay hasn't been set up yet. */
 function loadIncome() {
   const s = readIncomeSettings();
-  return s.rate > 0 && s.hours > 0 ? s : null;
+  if (!Finance.isPaySet(s)) return null;
+  return { ...s, mode: Finance.payMode(s), period: s.period || "fortnightly" };
 }
+
+// ── "Your pay" form (Income tab) ──
+const payDaysInput = document.getElementById("daysPerPeriod");
+const netPayInput  = document.getElementById("netPay");
+const lastPayday   = document.getElementById("lastPayday");
+const payPreview   = document.getElementById("payPreview");
+const payModeNow   = () => (incomeForm.querySelector('input[name="payMode"]:checked') || {}).value || "net";
+
+/** Settings as typed in the form right now. */
+function readPayForm() {
+  const mode = payModeNow();
+  return {
+    mode,
+    net: parseFloat(netPayInput.value) || 0,
+    rate: parseFloat(hourlyRate.value) || 0,
+    hours: parseFloat(hoursPerDay.value) || 0,
+    days: parseFloat(payDaysInput.value) || 0,
+    period: payPeriod.value,
+    payday: lastPayday.value || "",
+  };
+}
+
+/** Show the gross → FNPF → take-home lines for whatever is typed. */
+function payPreviewHtml(settings) {
+  if (!Finance.isPaySet(settings)) return `<span class="text-slate-400">Type your pay to see the working.</span>`;
+  const p = Finance.payPeriod(settings);
+  const word = settings.period === "weekly" ? "week" : "fortnight";
+  const line = (l, v, cls = "") => `<div class="flex justify-between"><span class="text-slate-400">${l}</span><span class="money font-semibold ${cls}">${v}</span></div>`;
+  return (settings.mode === "hourly" ? line(`${settings.rate ? fmt(settings.rate) : "?"}/hr × ${settings.hours} hrs × ${p.days} days`, fmt(p.gross)) : line("Gross pay (before FNPF)", fmt(p.gross)))
+    + line("FNPF 8%", "-" + fmt(p.fnpf), "text-rose-400")
+    + line(`Take-home each ${word}`, fmt(p.net), "text-emerald-400");
+}
+
+function syncPayForm() {
+  const mode = payModeNow();
+  incomeForm.querySelectorAll("[data-mode]").forEach((el) => (el.hidden = el.dataset.mode !== mode));
+  const word = payPeriod.value === "weekly" ? "week" : "fortnight";
+  incomeForm.querySelectorAll("[data-period-word]").forEach((el) => (el.textContent = word));
+  payDaysInput.placeholder = payPeriod.value === "weekly" ? "5" : "10";
+  payPreview.innerHTML = payPreviewHtml(readPayForm());
+}
+
+function fillPayForm(s) {
+  s = s || readIncomeSettings();
+  const mode = Finance.payMode(s) || "net";
+  incomeForm.querySelector(`input[name="payMode"][value="${mode}"]`).checked = true;
+  netPayInput.value  = s.net || "";
+  hourlyRate.value   = s.rate || "";
+  hoursPerDay.value  = s.hours || "";
+  payDaysInput.value = s.days || "";
+  payPeriod.value    = s.period || "fortnightly";
+  lastPayday.value   = s.payday || "";
+  syncPayForm();
+}
+
+incomeForm.addEventListener("input", syncPayForm);
+incomeForm.addEventListener("change", syncPayForm);
 
 // ── Family profile (kept inside incomeSettings so it syncs with the pay settings) ──
 const DEFAULT_FAMILY = { status: "single", partnerWorking: false, partnerPay: null, partnerPeriod: "fortnightly", partnerPct: 0, kids: [] };
@@ -845,25 +970,21 @@ function saveFamily(family) {
 
 incomeForm.addEventListener("submit", (e) => {
   e.preventDefault();
-  const rate  = parseFloat(hourlyRate.value);
-  const hours = parseFloat(hoursPerDay.value);
-  const period = payPeriod.value;
-  const actual = actualPayInput.value ? parseFloat(actualPayInput.value) : null;
-
-  if (!rate || !hours)
-    return Motion.invalid(incomeForm, [!rate && hourlyRate, !hours && hoursPerDay]);
-
-  saveIncome(rate, hours, period);
-  // Save actual pay for the current month only
-  const curKey = thisMonthStr();
-  setActualPay(curKey, actual);
-  refreshPaySummary();
-  Motion.success(incomeForm);
-  if (paySummary.classList.contains("hidden")) {
-    Motion.toast("Pay saved. Add an expense or savings to see your summary.");
-  } else {
-    Motion.replay(paySummary, "enter");
+  const pay = readPayForm();
+  if (!Finance.isPaySet(pay)) {
+    return Motion.invalid(incomeForm, pay.mode === "net"
+      ? [netPayInput]
+      : [!pay.rate && hourlyRate, !pay.hours && hoursPerDay]);
   }
+  if (!pay.payday) pay.payday = todayStr();
+  saveIncome(pay);
+  lastPayday.value = pay.payday;
+  // Take-home actually received this period (hourly mode: used to check hours)
+  const actual = actualPayInput.value ? parseFloat(actualPayInput.value) : null;
+  setActualPay(thisMonthStr(), pay.mode === "hourly" ? actual : null);
+  Motion.success(incomeForm);
+  Motion.toast(`Pay saved: ${fmt(Finance.payPeriod(pay).net)} take-home each ${pay.period === "weekly" ? "week" : "fortnight"}`);
+  render();
 });
 
 /** Recalculate and render the pay summary + monthly breakdown (maths lives in finance.js). */
@@ -885,14 +1006,14 @@ function refreshPaySummary() {
   const actualPay = getActualPay(curMonthKey);
 
   // ── One pay period ──
-  payDaily.textContent     = fmt(pay.daily);
+  payDaily.textContent     = fmt(pay.daily) + (income.mode === "net" ? " gross" : "");
   payPeriodLbl.textContent = period === "fortnightly" ? "Gross pay (fortnightly)" : "Gross pay (weekly)";
   payTotalEl.textContent   = fmt(pay.gross);
   payDeduction.textContent = "-" + fmt(pay.fnpf) + " · 8%";
   payTakeHome.textContent  = fmt(pay.net);
 
   // ── Actual pay received vs expected ──
-  if (actualPay != null && actualPay > 0) {
+  if (income.mode === "hourly" && actualPay != null && actualPay > 0) {
     const chk = Finance.hoursCheck(income, actualPay);
     payActualEl.textContent = fmt(actualPay);
     payDiffEl.textContent = (chk.diff >= 0 ? "+" : "") + fmt(chk.diff);
@@ -1192,20 +1313,16 @@ if (!localStorage.getItem(INCOME_CAT_KEY)) saveIncomeCategories(DEFAULT_INCOME_C
 renderCategories();
 
 // Restore saved income settings into form
-const _savedIncome = loadIncome();
-if (_savedIncome) {
-  hourlyRate.value  = _savedIncome.rate;
-  hoursPerDay.value = _savedIncome.hours;
-  payPeriod.value   = _savedIncome.period;
-  // Migrate old single actualPay to per-month if present
-  if (_savedIncome.actualPay) {
-    const curKey = thisMonthStr();
-    if (!getActualPay(curKey)) setActualPay(curKey, _savedIncome.actualPay);
-    const migrated = { ..._savedIncome };
-    delete migrated.actualPay;
-    localStorage.setItem(INCOME_KEY, JSON.stringify(migrated));
+// Older saves kept a single actualPay; move it to this month.
+(function migrateActualPay() {
+  const raw = readIncomeSettings();
+  if (raw.actualPay) {
+    if (!getActualPay(thisMonthStr())) setActualPay(thisMonthStr(), raw.actualPay);
+    delete raw.actualPay;
+    localStorage.setItem(INCOME_KEY, JSON.stringify(raw));
   }
-}
+})();
+fillPayForm();
 // Restore current month's actual pay into the form field
 const _curActual = getActualPay(thisMonthStr());
 if (_curActual) actualPayInput.value = _curActual;
@@ -1543,12 +1660,7 @@ render();
 /** Re-read everything from storage and redraw (used after cloud sync pulls data). */
 window.refreshAll = function () {
   renderCategories();
-  const inc = loadIncome();
-  if (inc) {
-    hourlyRate.value  = inc.rate;
-    hoursPerDay.value = inc.hours;
-    payPeriod.value   = inc.period;
-  }
+  fillPayForm();
   const curActual = getActualPay(thisMonthStr());
   actualPayInput.value = curActual || "";
   render();

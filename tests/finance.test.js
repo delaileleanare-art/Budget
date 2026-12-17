@@ -78,3 +78,57 @@ test("percentages", () => {
   assert.equal(F.pct(1, 30), 3.3);
   assert.equal(F.pct(5, 0), null);
 });
+
+test("take-home (net) mode works backwards to gross and FNPF", () => {
+  const p = F.payPeriod({ mode: "net", net: 460, period: "fortnightly" });
+  assert.equal(p.net, 460);
+  assert.equal(p.gross, 500);
+  assert.equal(p.fnpf, 40);
+  assert.equal(F.isPaySet({ mode: "net", net: 0 }), false);
+  assert.equal(F.isPaySet({ rate: 6.5, hours: 8 }), true); // older saves without mode
+});
+
+test("current fortnight is counted from the last payday", () => {
+  const s = { period: "fortnightly", payday: "2026-12-04" };
+  const p = F.currentPeriod(s, new Date(2026, 11, 17)); // 17 Dec
+  assert.equal(p.start, "2026-12-04");
+  assert.equal(p.end, "2026-12-17");
+  assert.equal(p.next, "2026-12-18");
+  assert.equal(p.daysLeft, 1);
+  const q = F.currentPeriod(s, new Date(2026, 11, 18));
+  assert.equal(q.start, "2026-12-18");
+  assert.equal(q.daysLeft, 14);
+  // a payday entered in the future still lines up
+  assert.equal(F.currentPeriod({ period: "fortnightly", payday: "2027-01-01" }, new Date(2026, 11, 17)).start, "2026-12-04");
+});
+
+test("paydays in a month are counted, not averaged", () => {
+  const s = { period: "fortnightly", payday: "2026-01-02" };
+  assert.equal(F.paydaysInMonth(s, 2026, 0), 3);  // 2, 16, 30 Jan
+  assert.equal(F.paydaysInMonth(s, 2026, 1), 2);  // 13, 27 Feb
+  assert.equal(F.paydaysInMonth({ period: "fortnightly" }, 2026, 1), 26 / 12);
+});
+
+test("fortnight summary: step by step to left per day", () => {
+  const r = F.periodSummary({
+    today: new Date(2026, 11, 10),
+    settings: { mode: "net", net: 500, period: "fortnightly", payday: "2026-12-04" },
+    family: { status: "married", partnerWorking: true, partnerPay: 200, partnerPeriod: "weekly", partnerPct: 0, kids: [{ id: "k1", name: "Ana", pct: 10 }] },
+    incomeEntries: [{ amount: 50, date: "2026-12-06", category: "Remittance" }, { amount: 999, date: "2026-11-20", category: "Wages / Salary" }],
+    expenses: [{ amount: 120.5, date: "2026-12-05" }, { amount: 80, date: "2026-12-03" }],
+    savings: [{ amount: 30, date: "2026-12-08" }],
+  });
+  assert.equal(r.period.start, "2026-12-04");
+  assert.equal(r.period.daysLeft, 8);       // 10th to 17th
+  assert.equal(r.payFrom, "expected");
+  assert.equal(r.pay, 500);
+  assert.equal(r.otherIncome, 50);
+  assert.equal(r.partnerPay, 400);          // weekly 200 → fortnight 400
+  assert.equal(r.totalIn, 950);
+  assert.equal(r.spent, 120.5);             // 3 Dec is last fortnight
+  assert.equal(r.setAside, 55);             // 10% of (500 + 50)
+  assert.equal(r.saved, 30);
+  assert.equal(r.left, 744.5);
+  assert.equal(r.perDay, 93.06);
+  assert.equal(F.sum(r.steps.map((s) => s.amount)), r.left);
+});

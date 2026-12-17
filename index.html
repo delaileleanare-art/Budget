@@ -100,36 +100,68 @@
       <!-- ═══════════════ HOME ═══════════════ -->
       <section class="view space-y-4" data-view-panel="home" aria-label="Home">
 
-        <!-- This month at a glance -->
+        <!-- This pay period -->
         <div class="hero p-5 enter">
           <div class="relative z-10">
             <div class="flex items-center justify-between gap-3">
-              <h2 class="text-sm font-medium text-white/80">Left to spend this month</h2>
-              <input id="summaryMonth" type="month" class="rounded-xl px-3 py-1.5 text-sm" aria-label="Month" />
+              <h2 id="fnTitle" class="text-sm font-medium text-white/80">Left to spend this fortnight</h2>
+              <button id="editPayBtn" type="button" class="btn btn-sm !bg-white/15 !text-white !border-white/25 hover:!bg-white/25">Edit pay</button>
             </div>
-            <div id="sumLeft" class="money mt-1 text-4xl font-extrabold tracking-tight">FJ$0.00</div>
+            <div id="fnLeft" class="money mt-1 text-4xl font-extrabold tracking-tight">FJ$0.00</div>
+            <p id="fnPerDay" class="mt-1 text-sm font-semibold text-white/90"></p>
             <div class="mt-4 h-2 rounded-full bg-white/15 overflow-hidden" aria-hidden="true">
-              <div id="leftMeter" class="h-full rounded-full bg-white/85" style="width:0%; transition: width 900ms var(--ease-out)"></div>
+              <div id="fnMeter" class="h-full rounded-full bg-white/85" style="width:0%; transition: width 900ms var(--ease-out)"></div>
             </div>
-            <p id="leftNote" class="mt-2 text-xs text-white/75">Add your pay under Income to see what's left.</p>
+            <p id="fnDates" class="mt-2 text-xs text-white/75"></p>
           </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-3 enter enter-1">
-          <div class="stat">
-            <div class="stat-label"><span class="dot bg-emerald-500"></span>Money in</div>
-            <div id="sumIncome" class="stat-value money text-emerald-400">FJ$0.00</div>
-            <div id="sumIncomePct" class="text-[11px] text-slate-400 mt-0.5">this month</div>
+        <!-- Payday prompt (shown when this period's pay isn't recorded yet) -->
+        <div id="paydayPrompt" class="card p-3 flex items-center gap-3 enter enter-1" hidden>
+          <span class="grid place-items-center w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex-none">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>
+          </span>
+          <div class="flex-1 text-sm"><span class="font-semibold">Got paid?</span> <span id="paydayText" class="text-slate-400"></span></div>
+          <button id="paydayBtn" type="button" class="btn btn-lagoon btn-sm">Record pay</button>
+        </div>
+
+        <!-- How it's worked out -->
+        <div class="card p-4 enter enter-1">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="card-title">How it's worked out</h2>
+            <span id="fnPeriodChip" class="chip"></span>
           </div>
-          <div class="stat">
-            <div class="stat-label"><span class="dot bg-rose-500"></span>Spent</div>
-            <div id="sumExpenses" class="stat-value money text-rose-400">FJ$0.00</div>
-            <div id="sumExpensesPct" class="text-[11px] text-slate-400 mt-0.5"></div>
+          <ol id="fnSteps" class="text-sm"></ol>
+          <p id="fnFnpf" class="mt-3 text-xs text-slate-400"></p>
+        </div>
+
+        <!-- This month -->
+        <div class="card p-4 enter enter-2">
+          <div class="flex items-center justify-between gap-3 mb-3">
+            <h2 class="card-title">This month</h2>
+            <input id="summaryMonth" type="month" class="field !w-auto !py-1.5 text-sm" aria-label="Month" />
           </div>
-          <div class="stat">
-            <div class="stat-label"><span class="dot bg-amber-500"></span>Saved</div>
-            <div id="sumSavings" class="stat-value money text-amber-400">FJ$0.00</div>
-            <div id="sumSavingsPct" class="text-[11px] text-slate-400 mt-0.5"></div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="stat">
+              <div class="stat-label"><span class="dot bg-emerald-500"></span>Money in</div>
+              <div id="sumIncome" class="stat-value money text-emerald-400">FJ$0.00</div>
+              <div id="sumIncomePct" class="text-[11px] text-slate-400 mt-0.5">this month</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label"><span class="dot bg-rose-500"></span>Spent</div>
+              <div id="sumExpenses" class="stat-value money text-rose-400">FJ$0.00</div>
+              <div id="sumExpensesPct" class="text-[11px] text-slate-400 mt-0.5"></div>
+            </div>
+            <div class="stat">
+              <div class="stat-label"><span class="dot bg-amber-500"></span>Saved</div>
+              <div id="sumSavings" class="stat-value money text-amber-400">FJ$0.00</div>
+              <div id="sumSavingsPct" class="text-[11px] text-slate-400 mt-0.5"></div>
+            </div>
+            <div class="stat">
+              <div class="stat-label"><span class="dot bg-sky-400"></span>Left</div>
+              <div id="sumLeft" class="stat-value money">FJ$0.00</div>
+              <div id="leftNote" class="text-[11px] text-slate-400 mt-0.5"></div>
+            </div>
           </div>
         </div>
 
@@ -287,54 +319,140 @@
 
       <!-- ═══════════════ INCOME ═══════════════ -->
       <section class="view space-y-4" data-view-panel="income" aria-label="Income" hidden>
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <!-- Your pay -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           <div class="card p-4">
-            <h2 class="card-title mb-3">Add income</h2>
-            <form id="addIncomeForm" class="space-y-3" novalidate>
-              <label class="block">
-                <span class="field-label">Amount (FJ$)</span>
-                <input id="incomeAmount" type="number" step="0.01" inputmode="decimal" min="0.01" placeholder="450.00"
-                  class="field field-amount money" required />
+            <h2 class="card-title">Your pay</h2>
+            <p class="card-sub mb-3">Everything in the app is worked out from this.</p>
+            <form id="incomeForm" class="space-y-3" novalidate>
+              <div class="seg w-full" role="radiogroup" aria-label="How do you know your pay?">
+                <label class="flex-1"><input type="radio" name="payMode" value="net" checked /><span class="text-center">Take-home pay</span></label>
+                <label class="flex-1"><input type="radio" name="payMode" value="hourly" /><span class="text-center">Hourly rate</span></label>
+              </div>
+              <label class="block" data-mode="net">
+                <span class="field-label">Take-home pay each <span data-period-word>fortnight</span> (FJ$) <span class="text-slate-500 font-normal">after FNPF</span></span>
+                <input id="netPay" type="number" step="0.01" inputmode="decimal" min="0" placeholder="e.g. 478.40" class="field field-amount money" />
               </label>
-              <div class="grid grid-cols-2 gap-3">
+              <div class="grid grid-cols-3 gap-3" data-mode="hourly" hidden>
                 <label class="block">
-                  <span class="field-label">Source</span>
-                  <select id="incomeSource" class="field"></select>
+                  <span class="field-label">Rate (FJ$/hr)</span>
+                  <input id="hourlyRate" type="number" step="0.01" inputmode="decimal" min="0" placeholder="6.50" class="field money" />
                 </label>
                 <label class="block">
-                  <span class="field-label">Date</span>
-                  <input id="incomeDate" type="date" class="field" required />
+                  <span class="field-label">Hours / day</span>
+                  <input id="hoursPerDay" type="number" step="0.5" min="0" max="24" placeholder="8" class="field money" />
+                </label>
+                <label class="block">
+                  <span class="field-label">Days / <span data-period-word>fortnight</span></span>
+                  <input id="daysPerPeriod" type="number" step="1" min="1" max="14" placeholder="10" class="field money" />
                 </label>
               </div>
-              <label class="block">
-                <span class="field-label">Note <span class="text-slate-500 font-normal">(optional)</span></span>
-                <input id="incomeDesc" placeholder="e.g., Fortnightly pay" class="field" />
+              <div class="grid grid-cols-2 gap-3">
+                <label class="block">
+                  <span class="field-label">Paid every</span>
+                  <select id="payPeriod" class="field">
+                    <option value="fortnightly">Fortnight</option>
+                    <option value="weekly">Week</option>
+                  </select>
+                </label>
+                <label class="block">
+                  <span class="field-label">Last payday</span>
+                  <input id="lastPayday" type="date" class="field" />
+                </label>
+              </div>
+              <div id="payPreview" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-sm space-y-1"></div>
+              <label class="block" data-mode="hourly" hidden>
+                <span class="field-label">Take-home you actually got this period (FJ$) <span class="text-slate-500 font-normal">optional, checks your hours</span></span>
+                <input id="actualPay" type="number" step="0.01" inputmode="decimal" min="0" placeholder="e.g. 394.68" class="field money" />
               </label>
-              <button type="submit" class="btn btn-lagoon btn-block">
-                <span class="btn-label">Add income</span>
+              <button type="submit" class="btn btn-primary btn-block">
+                <span class="btn-label">Save pay</span>
                 <span class="btn-check" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
               </button>
             </form>
           </div>
 
-          <div class="card lg:col-span-2 overflow-hidden">
-            <div class="px-4 py-4 flex items-center justify-between">
-              <h2 class="card-title">Income</h2>
-              <span class="text-sm text-slate-400">Total <span id="incomeTotal" class="money font-bold text-emerald-400">FJ$0.00</span></span>
-            </div>
-            <div class="overflow-x-auto max-h-96 overflow-y-auto">
-              <table class="tbl min-w-full">
-                <thead class="sticky top-0">
-                  <tr>
-                    <th class="text-left px-4 py-2.5 hidden sm:table-cell">Date</th>
-                    <th class="text-left px-4 py-2.5">Description</th>
-                    <th class="text-left px-4 py-2.5 hidden sm:table-cell">Source</th>
-                    <th class="text-right px-4 py-2.5">Amount</th>
-                    <th class="px-4 py-2.5"><span class="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody id="incomeBody"></tbody>
-              </table>
+          <!-- Pay summary (shown after calculating) -->
+          <div id="paySummarySection" class="hidden">
+            <div class="card p-4">
+              <h2 class="card-title mb-3">Pay summary</h2>
+              <div class="rounded-xl border border-slate-700 bg-slate-800 p-4 text-sm space-y-2">
+                <div class="flex justify-between">
+                  <span class="text-slate-300">Daily</span>
+                  <span id="payDaily" class="money font-semibold text-slate-100"></span>
+                </div>
+                <div class="flex justify-between">
+                  <span id="payPeriodLabel" class="text-slate-300"></span>
+                  <span id="payTotal" class="money font-semibold text-emerald-400 text-base"></span>
+                </div>
+                <hr class="border-slate-700" />
+                <div class="flex justify-between">
+                  <span class="text-slate-300">FNPF 8%</span>
+                  <span id="payDeduction" class="money font-semibold text-rose-400"></span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-slate-300">Net pay (expected)</span>
+                  <span id="payTakeHome" class="money font-semibold text-emerald-400 text-base"></span>
+                </div>
+
+                <div id="actualPaySection" class="hidden space-y-2">
+                  <hr class="border-slate-700" />
+                  <div class="flex justify-between">
+                    <span class="text-slate-300">Net pay received</span>
+                    <span id="payActual" class="money font-semibold text-slate-100 text-base"></span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-slate-300">Difference</span>
+                    <span id="payDiff" class="money font-semibold text-base"></span>
+                  </div>
+                  <div id="hoursAnalysis" class="rounded-lg border border-slate-600 bg-slate-700/40 px-3 py-2 text-xs space-y-1">
+                    <div class="flex justify-between">
+                      <span class="text-slate-300">Expected hours</span>
+                      <span id="expectedHours" class="font-semibold text-slate-100"></span>
+                    </div>
+                    <div class="flex justify-between">
+                      <span class="text-slate-300">Actual hours worked</span>
+                      <span id="actualHours" class="font-semibold text-slate-100"></span>
+                    </div>
+                    <div class="flex justify-between">
+                      <span id="hoursLabel" class="text-slate-300"></span>
+                      <span id="hoursDiff" class="font-semibold text-base"></span>
+                    </div>
+                  </div>
+                </div>
+
+                <hr class="border-slate-700" />
+                <div class="text-xs font-semibold uppercase tracking-wide text-slate-400 pt-1">This month</div>
+                <div class="flex justify-between">
+                  <span class="text-slate-300">Your income <span id="payMonthIncomeNote" class="text-slate-500"></span></span>
+                  <span id="payMonthIncome" class="money font-semibold text-emerald-400"></span>
+                </div>
+                <div id="payPartnerRow" class="flex justify-between hidden">
+                  <span class="text-slate-300">Partner's pay</span>
+                  <span id="payPartner" class="money font-semibold text-emerald-400"></span>
+                </div>
+                <div class="flex justify-between">
+                  <span id="payHouseholdLabel" class="text-slate-300">Total income</span>
+                  <span id="payHousehold" class="money font-bold text-emerald-400"></span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-slate-300">Spent this month</span>
+                  <span id="payExpenses" class="money font-semibold text-rose-400"></span>
+                </div>
+                <div id="payFamilyRows" class="space-y-2"></div>
+                <div class="flex justify-between">
+                  <span class="text-slate-300">Saved this month</span>
+                  <span id="paySavings" class="money font-semibold text-amber-400"></span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-slate-300">Left this month</span>
+                  <span id="payBalance" class="money font-semibold text-base"></span>
+                </div>
+                <div id="payPerPersonRow" class="flex justify-between hidden">
+                  <span id="payPerPersonLabel" class="text-slate-300">Left per person</span>
+                  <span id="payPerPerson" class="money font-semibold text-slate-100"></span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -453,121 +571,54 @@
           <ul id="transferList" class="mt-3 space-y-2"></ul>
         </div>
 
-        <!-- Pay calculator -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
           <div class="card p-4">
-            <h2 class="card-title">Pay calculator</h2>
-            <p class="card-sub mb-3">Work out your expected pay after FNPF and compare it with what you got.</p>
-            <form id="incomeForm" class="space-y-3">
+            <h2 class="card-title mb-3">Add income</h2>
+            <form id="addIncomeForm" class="space-y-3" novalidate>
+              <label class="block">
+                <span class="field-label">Amount (FJ$)</span>
+                <input id="incomeAmount" type="number" step="0.01" inputmode="decimal" min="0.01" placeholder="450.00"
+                  class="field field-amount money" required />
+              </label>
               <div class="grid grid-cols-2 gap-3">
                 <label class="block">
-                  <span class="field-label">Hourly rate (FJ$)</span>
-                  <input id="hourlyRate" type="number" step="0.01" inputmode="decimal" min="0" placeholder="6.50" class="field" />
+                  <span class="field-label">Source</span>
+                  <select id="incomeSource" class="field"></select>
                 </label>
                 <label class="block">
-                  <span class="field-label">Hours / day</span>
-                  <input id="hoursPerDay" type="number" step="0.5" min="0" max="24" placeholder="8" class="field" />
+                  <span class="field-label">Date</span>
+                  <input id="incomeDate" type="date" class="field" required />
                 </label>
               </div>
               <label class="block">
-                <span class="field-label">Pay period</span>
-                <select id="payPeriod" class="field">
-                  <option value="weekly">Weekly (5 days)</option>
-                  <option value="fortnightly">Fortnightly (10 days)</option>
-                </select>
+                <span class="field-label">Note <span class="text-slate-500 font-normal">(optional)</span></span>
+                <input id="incomeDesc" placeholder="e.g., Fortnightly pay" class="field" />
               </label>
-              <label class="block">
-                <span class="field-label">Net pay this period (FJ$) <span class="text-slate-500 font-normal">after FNPF 8%, optional</span></span>
-                <input id="actualPay" type="number" step="0.01" inputmode="decimal" min="0" placeholder="e.g. 394.68" class="field" />
-              </label>
-              <button type="submit" class="btn btn-primary btn-block">
-                <span class="btn-label">Calculate pay</span>
+              <button type="submit" class="btn btn-lagoon btn-block">
+                <span class="btn-label">Add income</span>
                 <span class="btn-check" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
               </button>
             </form>
           </div>
 
-          <!-- Pay summary (shown after calculating) -->
-          <div id="paySummarySection" class="hidden">
-            <div class="card p-4">
-              <h2 class="card-title mb-3">Pay summary</h2>
-              <div class="rounded-xl border border-slate-700 bg-slate-800 p-4 text-sm space-y-2">
-                <div class="flex justify-between">
-                  <span class="text-slate-300">Daily</span>
-                  <span id="payDaily" class="money font-semibold text-slate-100"></span>
-                </div>
-                <div class="flex justify-between">
-                  <span id="payPeriodLabel" class="text-slate-300"></span>
-                  <span id="payTotal" class="money font-semibold text-emerald-400 text-base"></span>
-                </div>
-                <hr class="border-slate-700" />
-                <div class="flex justify-between">
-                  <span class="text-slate-300">FNPF 8%</span>
-                  <span id="payDeduction" class="money font-semibold text-rose-400"></span>
-                </div>
-                <div class="flex justify-between">
-                  <span class="text-slate-300">Net pay (expected)</span>
-                  <span id="payTakeHome" class="money font-semibold text-emerald-400 text-base"></span>
-                </div>
-
-                <div id="actualPaySection" class="hidden space-y-2">
-                  <hr class="border-slate-700" />
-                  <div class="flex justify-between">
-                    <span class="text-slate-300">Net pay received</span>
-                    <span id="payActual" class="money font-semibold text-slate-100 text-base"></span>
-                  </div>
-                  <div class="flex justify-between">
-                    <span class="text-slate-300">Difference</span>
-                    <span id="payDiff" class="money font-semibold text-base"></span>
-                  </div>
-                  <div id="hoursAnalysis" class="rounded-lg border border-slate-600 bg-slate-700/40 px-3 py-2 text-xs space-y-1">
-                    <div class="flex justify-between">
-                      <span class="text-slate-300">Expected hours</span>
-                      <span id="expectedHours" class="font-semibold text-slate-100"></span>
-                    </div>
-                    <div class="flex justify-between">
-                      <span class="text-slate-300">Actual hours worked</span>
-                      <span id="actualHours" class="font-semibold text-slate-100"></span>
-                    </div>
-                    <div class="flex justify-between">
-                      <span id="hoursLabel" class="text-slate-300"></span>
-                      <span id="hoursDiff" class="font-semibold text-base"></span>
-                    </div>
-                  </div>
-                </div>
-
-                <hr class="border-slate-700" />
-                <div class="text-xs font-semibold uppercase tracking-wide text-slate-400 pt-1">This month</div>
-                <div class="flex justify-between">
-                  <span class="text-slate-300">Your income <span id="payMonthIncomeNote" class="text-slate-500"></span></span>
-                  <span id="payMonthIncome" class="money font-semibold text-emerald-400"></span>
-                </div>
-                <div id="payPartnerRow" class="flex justify-between hidden">
-                  <span class="text-slate-300">Partner's pay</span>
-                  <span id="payPartner" class="money font-semibold text-emerald-400"></span>
-                </div>
-                <div class="flex justify-between">
-                  <span id="payHouseholdLabel" class="text-slate-300">Total income</span>
-                  <span id="payHousehold" class="money font-bold text-emerald-400"></span>
-                </div>
-                <div class="flex justify-between">
-                  <span class="text-slate-300">Spent this month</span>
-                  <span id="payExpenses" class="money font-semibold text-rose-400"></span>
-                </div>
-                <div id="payFamilyRows" class="space-y-2"></div>
-                <div class="flex justify-between">
-                  <span class="text-slate-300">Saved this month</span>
-                  <span id="paySavings" class="money font-semibold text-amber-400"></span>
-                </div>
-                <div class="flex justify-between">
-                  <span class="text-slate-300">Left this month</span>
-                  <span id="payBalance" class="money font-semibold text-base"></span>
-                </div>
-                <div id="payPerPersonRow" class="flex justify-between hidden">
-                  <span id="payPerPersonLabel" class="text-slate-300">Left per person</span>
-                  <span id="payPerPerson" class="money font-semibold text-slate-100"></span>
-                </div>
-              </div>
+          <div class="card lg:col-span-2 overflow-hidden">
+            <div class="px-4 py-4 flex items-center justify-between">
+              <h2 class="card-title">Income</h2>
+              <span class="text-sm text-slate-400">Total <span id="incomeTotal" class="money font-bold text-emerald-400">FJ$0.00</span></span>
+            </div>
+            <div class="overflow-x-auto max-h-96 overflow-y-auto">
+              <table class="tbl min-w-full">
+                <thead class="sticky top-0">
+                  <tr>
+                    <th class="text-left px-4 py-2.5 hidden sm:table-cell">Date</th>
+                    <th class="text-left px-4 py-2.5">Description</th>
+                    <th class="text-left px-4 py-2.5 hidden sm:table-cell">Source</th>
+                    <th class="text-right px-4 py-2.5">Amount</th>
+                    <th class="px-4 py-2.5"><span class="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody id="incomeBody"></tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -778,6 +829,76 @@
       </div>
     </nav>
 
+    <!-- First-run setup: pay first -->
+    <div id="setup" class="hidden fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+      <div class="card w-full sm:max-w-md !rounded-b-none sm:!rounded-2xl p-5 max-h-[92vh] overflow-y-auto">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex gap-1.5" aria-hidden="true"><span class="setup-dot"></span><span class="setup-dot"></span><span class="setup-dot"></span></div>
+          <button id="setupClose" class="iconbtn !w-8 !h-8 text-xl leading-none" aria-label="Close">&times;</button>
+        </div>
+
+        <!-- Step 1: pay -->
+        <form class="setup-step space-y-3" data-step="0" novalidate>
+          <h2 id="setupTitle" class="text-xl font-bold tracking-tight">Bula! What's your pay each fortnight?</h2>
+          <p class="text-sm text-slate-400">Everything else is worked out from this. You can change it any time.</p>
+          <div class="seg w-full" role="radiogroup" aria-label="How do you know your pay?">
+            <label class="flex-1"><input type="radio" name="suMode" value="net" checked /><span class="text-center">Take-home pay</span></label>
+            <label class="flex-1"><input type="radio" name="suMode" value="hourly" /><span class="text-center">Hourly rate</span></label>
+          </div>
+          <label class="block" data-su="net">
+            <span class="field-label">Take-home pay (FJ$) <span class="text-slate-500 font-normal">what lands in your account, after FNPF</span></span>
+            <input id="suNet" type="number" step="0.01" inputmode="decimal" min="0" placeholder="e.g. 478.40" class="field field-amount money" />
+          </label>
+          <div class="grid grid-cols-3 gap-3" data-su="hourly" hidden>
+            <label class="block"><span class="field-label">Rate (FJ$/hr)</span>
+              <input id="suRate" type="number" step="0.01" inputmode="decimal" min="0" placeholder="6.50" class="field money" /></label>
+            <label class="block"><span class="field-label">Hours / day</span>
+              <input id="suHours" type="number" step="0.5" min="0" max="24" placeholder="8" class="field money" /></label>
+            <label class="block"><span class="field-label">Days / fortnight</span>
+              <input id="suDays" type="number" step="1" min="1" max="14" value="10" class="field money" /></label>
+          </div>
+          <div id="suPreview" class="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-sm space-y-1"></div>
+          <label class="flex items-center gap-2 text-sm text-slate-300">
+            <input id="suWeekly" type="checkbox" class="w-4 h-4 accent-current" /> I'm paid weekly, not fortnightly
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">Next</button>
+        </form>
+
+        <!-- Step 2: payday -->
+        <form class="setup-step space-y-3" data-step="1" hidden novalidate>
+          <h2 class="text-xl font-bold tracking-tight">When were you last paid?</h2>
+          <p class="text-sm text-slate-400">So we can count your fortnight and how many days are left until payday.</p>
+          <input id="suPayday" type="date" class="field" />
+          <div class="flex gap-2">
+            <button class="btn btn-soft" type="button" data-back>Back</button>
+            <button class="btn btn-primary flex-1" type="submit">Next</button>
+          </div>
+        </form>
+
+        <!-- Step 3: family -->
+        <form class="setup-step space-y-3" data-step="2" hidden novalidate>
+          <h2 class="text-xl font-bold tracking-tight">Who do you budget for?</h2>
+          <div class="seg" role="radiogroup">
+            <label><input type="radio" name="suStatus" value="single" checked /><span>Single</span></label>
+            <label><input type="radio" name="suStatus" value="married" /><span>Married</span></label>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="field-label !mb-0">Children</span>
+            <div class="stepper">
+              <button type="button" id="suKidsMinus" class="iconbtn !w-9 !h-9" aria-label="One fewer child">−</button>
+              <span id="suKids" class="money font-bold w-8 text-center" aria-live="polite">0</span>
+              <button type="button" id="suKidsPlus" class="iconbtn !w-9 !h-9" aria-label="One more child">+</button>
+            </div>
+          </div>
+          <p class="text-xs text-slate-400">You can add your partner's pay and set money aside for each person under Income, Family.</p>
+          <div class="flex gap-2">
+            <button class="btn btn-soft" type="button" data-back>Back</button>
+            <button class="btn btn-primary flex-1" type="submit">Show my fortnight</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- Toasts -->
     <div id="toasts" role="status" aria-live="polite"></div>
 
@@ -817,6 +938,7 @@
     <script src="motion.js"></script>
     <script src="main.js"></script>
     <script src="family.js"></script>
+    <script src="setup.js"></script>
     <script src="auth-ui.js"></script>
     <script src="ui.js"></script>
   </body>

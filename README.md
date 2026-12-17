@@ -13,6 +13,13 @@ wallet balances (M-PAiSA, MyCash, banks) in Fijian dollars.
 - **Savings** and wallet/bank balances
 - **Sign-in and cloud backup** (optional) with Supabase, so a budget follows you across phones
 
+## Pay first
+
+On first open the app asks for your **fortnightly pay** (take-home, or hourly rate × hours × days with FNPF 8% taken off),
+your last payday and who you budget for. Home then shows **this fortnight** step by step:
+pay + other income + partner's pay − spent − family set-asides − saved = left to spend, and how much that is per day until payday.
+Recording your pay ("Got paid?") swaps the expected amount for the real one. The monthly breakdown counts the actual paydays in each month (2 or 3).
+
 ## Family and transfers
 
 - **Family** (Income tab): single or married; if married, whether your partner works and their pay; children.
@@ -62,6 +69,7 @@ which matters on shared phones.
 | `style.css` | Theme tokens (light "ocean" default, dark "night"), components and animations |
 | `main.js` | Budget logic, stored in `localStorage` |
 | `finance.js` | Pay, FNPF, family %s and monthly breakdown maths, exact to the cent with [currency.js](https://currency.js.org) |
+| `setup.js` | First-run setup: fortnightly pay, last payday, family |
 | `family.js` | Family profile (single/married, partner, children), % set aside per person, planned transfers |
 | `transfers.js` | Transfer foundation: accounts, statuses and a provider interface. Only a practice provider exists, **no money is moved** |
 | `tests/` | Maths tests: `npm install && npm test` |

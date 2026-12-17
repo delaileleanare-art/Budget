@@ -289,5 +289,6 @@
     if (prevRefresh) prevRefresh();
     fam = normalise(loadFamily());
     fill();
+    if (!planAmount.value) { const d = defaultPlanAmount(); if (d) planAmount.value = d; previewPlan(); }
   };
 })();
