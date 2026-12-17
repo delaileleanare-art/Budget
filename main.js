@@ -5,9 +5,19 @@
    ────────────────────────────────────────────── */
 
 // ── Done / Reset button ──────────────────────
-document.getElementById("doneResetBtn").addEventListener("click", () => {
-  if (!confirm("This will erase ALL expenses, savings, account entries, categories, and income settings. Continue?")) return;
-  localStorage.clear();
+document.getElementById("doneResetBtn").addEventListener("click", async () => {
+  const cloud = window.BudgetCloud;
+  const signedIn = cloud && cloud.user;
+  const msg = signedIn
+    ? "This will erase ALL your budget data on this device AND in your online backup. This cannot be undone. Continue?"
+    : "This will erase ALL expenses, income, savings, account entries, categories, and income settings. Continue?";
+  if (!confirm(msg)) return;
+  try {
+    if (cloud) await cloud.resetAll();
+    else localStorage.clear();
+  } catch (err) {
+    return alert("Could not erase your online data: " + err.message);
+  }
   location.reload();
 });
 
@@ -88,6 +98,16 @@ const otherBankDateInput= document.getElementById("otherBankDate");
 const otherBankBodyEl   = document.getElementById("otherBankBody");
 const otherBankTotalEl  = document.getElementById("otherBankTotal");
 
+// Income entries + monthly summary
+const addIncomeForm  = document.getElementById("addIncomeForm");
+const incomeDesc     = document.getElementById("incomeDesc");
+const incomeAmount   = document.getElementById("incomeAmount");
+const incomeDate     = document.getElementById("incomeDate");
+const incomeSource   = document.getElementById("incomeSource");
+const incomeBody     = document.getElementById("incomeBody");
+const incomeTotalEl  = document.getElementById("incomeTotal");
+const summaryMonth   = document.getElementById("summaryMonth");
+
 // ── Data helpers ──────────────────────────────
 const STORAGE_KEY = "expenses";
 
@@ -139,6 +159,36 @@ function saveCategories(cats) {
   localStorage.setItem(CAT_KEY, JSON.stringify(cats));
 }
 
+// Income sources (kept separate from spending categories)
+const INCOME_CAT_KEY = "incomeCategories";
+const DEFAULT_INCOME_CATS = ["Wages / Salary", "Business", "Remittance", "Farming / Fishing", "Family support", "Other"];
+
+function loadIncomeCategories() {
+  const stored = localStorage.getItem(INCOME_CAT_KEY);
+  return stored ? JSON.parse(stored) : DEFAULT_INCOME_CATS.slice();
+}
+function saveIncomeCategories(cats) {
+  localStorage.setItem(INCOME_CAT_KEY, JSON.stringify(cats));
+}
+
+// Monthly budget per spending category: { "Food": 300, ... }
+const BUDGETS_KEY = "categoryBudgets";
+function loadBudgets() {
+  return JSON.parse(localStorage.getItem(BUDGETS_KEY) || "{}");
+}
+function saveBudgets(map) {
+  localStorage.setItem(BUDGETS_KEY, JSON.stringify(map));
+}
+
+// ── Income entries ────────────────────────────
+const INCOME_ENTRIES_KEY = "income";
+function loadIncomeEntries() {
+  return JSON.parse(localStorage.getItem(INCOME_ENTRIES_KEY) || "[]");
+}
+function saveIncomeEntries(entries) {
+  localStorage.setItem(INCOME_ENTRIES_KEY, JSON.stringify(entries));
+}
+
 /** Populate both <select> dropdowns and the category list UI */
 function renderCategories() {
   const cats = loadCategories();
@@ -159,12 +209,28 @@ function renderCategories() {
   });
   if (cats.includes(prevAdd)) addCategory.value = prevAdd;
 
-  // Render editable list
-  categoryList.innerHTML = cats
+  // Populate income source dropdown
+  const incomeCats = loadIncomeCategories();
+  const prevSource = incomeSource.value;
+  incomeSource.innerHTML = incomeCats.map((c) => `<option>${escHtml(c)}</option>`).join("");
+  if (incomeCats.includes(prevSource)) incomeSource.value = prevSource;
+
+  // Render editable list for the kind picked in the Manage Categories box
+  const kindEl = document.getElementById("categoryKind");
+  const showIncome = kindEl && kindEl.value === "income";
+  const budgets = loadBudgets();
+  categoryList.innerHTML = (showIncome ? incomeCats : cats)
     .map(
       (c) => `
-    <li class="flex items-center justify-between rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5">
-      <span>${escHtml(c)}</span>
+    <li class="flex items-center justify-between gap-2 rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5">
+      <span class="flex-1 truncate">${escHtml(c)}</span>
+      ${showIncome ? "" : `
+      <label class="flex items-center gap-1 text-xs text-slate-400">
+        <span class="hidden sm:inline">Budget</span>
+        <input type="number" min="0" step="1" inputmode="decimal" placeholder="—"
+          data-cat="${escHtml(c)}" value="${budgets[c] ?? ""}"
+          class="cat-budget w-24 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-right text-slate-100" />
+      </label>`}
       <button data-cat="${escHtml(c)}"
         class="remove-cat text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-2 py-0.5 rounded-lg">
         Remove
@@ -174,8 +240,12 @@ function renderCategories() {
     .join("");
 }
 
-// ── Formatting ────────────────────────────────
-const fmt = (n) => "$" + Number(n).toFixed(2);
+// ── Formatting (Fijian dollars) ───────────────
+const fmtNumber = new Intl.NumberFormat("en-FJ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = (n) => {
+  const v = Number(n) || 0;
+  return (v < 0 ? "-" : "") + "FJ$" + fmtNumber.format(Math.abs(v));
+};
 
 // ── Filtering ─────────────────────────────────
 function getFiltered() {
@@ -219,7 +289,7 @@ function render() {
       <tr class="border-t border-slate-800 hover:bg-slate-800/30">
         <td class="px-4 py-2">${e.date}</td>
         <td class="px-4 py-2">${escHtml(e.description)}</td>
-        <td class="px-4 py-2">${escHtml(e.category)}</td>
+        <td class="px-4 py-2 hidden sm:table-cell">${escHtml(e.category)}</td>
         <td class="px-4 py-2 text-right">${fmt(e.amount)}</td>
         <td class="px-4 py-2 text-right">
           <button data-id="${e.id}"
@@ -233,6 +303,8 @@ function render() {
   }
 
   renderCharts(filtered);
+  renderIncome();
+  renderMonthSummary();
   renderSavings();
   renderAllAccounts();
   refreshPaySummary();
@@ -272,6 +344,112 @@ expenseBody.addEventListener("click", (e) => {
   save(load().filter((x) => x.id !== id));
   render();
 });
+
+// ── Income CRUD ───────────────────────────────
+function renderIncome() {
+  const all = loadIncomeEntries();
+  incomeTotalEl.textContent = fmt(all.reduce((s, e) => s + e.amount, 0));
+  if (all.length === 0) {
+    incomeBody.innerHTML = `
+      <tr>
+        <td colspan="5" class="px-4 py-6 text-center text-slate-400">
+          No income yet — add your pay, business takings or remittances.
+        </td>
+      </tr>`;
+    return;
+  }
+  incomeBody.innerHTML = all
+    .slice()
+    .sort((a, b) => (b.date > a.date ? 1 : -1))
+    .map(
+      (e) => `
+    <tr class="border-t border-slate-800 hover:bg-slate-800/30">
+      <td class="px-4 py-2 whitespace-nowrap">${e.date}</td>
+      <td class="px-4 py-2">${escHtml(e.description)}</td>
+      <td class="px-4 py-2 hidden sm:table-cell">${escHtml(e.category || "")}</td>
+      <td class="px-4 py-2 text-right text-emerald-400 whitespace-nowrap">${fmt(e.amount)}</td>
+      <td class="px-4 py-2 text-right">
+        <button data-iid="${e.id}"
+          class="del-income-btn text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-3 py-1 rounded-lg">
+          Delete
+        </button>
+      </td>
+    </tr>`
+    )
+    .join("");
+}
+
+addIncomeForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const desc   = incomeDesc.value.trim() || incomeSource.value;
+  const amount = parseFloat(incomeAmount.value);
+  const date   = incomeDate.value;
+  if (!amount || amount <= 0 || !date) return alert("Please enter an amount and date.");
+  const entries = loadIncomeEntries();
+  entries.push({ id: genId(), description: desc, amount: Math.round(amount * 100) / 100, date, category: incomeSource.value });
+  saveIncomeEntries(entries);
+  const keepSource = incomeSource.value;
+  addIncomeForm.reset();
+  incomeSource.value = keepSource;
+  incomeDate.value = todayStr();
+  render();
+});
+
+incomeBody.addEventListener("click", (e) => {
+  const btn = e.target.closest(".del-income-btn");
+  if (!btn) return;
+  saveIncomeEntries(loadIncomeEntries().filter((x) => x.id !== btn.dataset.iid));
+  render();
+});
+
+// ── Monthly summary + category budgets ────────
+function renderMonthSummary() {
+  const month = summaryMonth.value || thisMonthStr();
+  const inMonth = (e) => e.date && e.date.slice(0, 7) === month;
+
+  const income   = loadIncomeEntries().filter(inMonth).reduce((s, e) => s + e.amount, 0);
+  const expenses = load().filter((e) => e.category !== "Savings" && inMonth(e));
+  const spent    = expenses.reduce((s, e) => s + e.amount, 0);
+  const saved    = loadSavings().filter(inMonth).reduce((s, e) => s + e.amount, 0);
+  const left     = income - spent - saved;
+
+  document.getElementById("sumIncome").textContent   = fmt(income);
+  document.getElementById("sumExpenses").textContent = fmt(spent);
+  document.getElementById("sumSavings").textContent  = fmt(saved);
+  const leftEl = document.getElementById("sumLeft");
+  leftEl.textContent = fmt(left);
+  leftEl.className = "text-lg font-semibold " + (left < 0 ? "text-rose-400" : "text-slate-100");
+
+  // Budgets
+  const budgets = loadBudgets();
+  const byCat = {};
+  expenses.forEach((e) => (byCat[e.category] = (byCat[e.category] || 0) + e.amount));
+  const rows = loadCategories()
+    .filter((c) => budgets[c] > 0)
+    .map((c) => {
+      const used = byCat[c] || 0;
+      const limit = budgets[c];
+      const pct = Math.min(100, Math.round((used / limit) * 100));
+      const over = used > limit;
+      const bar = over ? "bg-rose-500" : pct >= 80 ? "bg-amber-400" : "bg-emerald-500";
+      const note = over ? `${fmt(used - limit)} over` : `${fmt(limit - used)} left`;
+      return `
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">${escHtml(c)}</span>
+          <span class="${over ? "text-rose-400" : "text-slate-400"}">${fmt(used)} of ${fmt(limit)} · ${note}</span>
+        </div>
+        <div class="h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div class="h-full ${bar}" style="width:${pct}%"></div>
+        </div>
+      </div>`;
+    });
+  document.getElementById("budgetProgress").innerHTML = rows.length
+    ? `<h3 class="text-sm font-semibold text-slate-300">Budgets</h3>${rows.join("")}`
+    : `<p class="text-xs text-slate-500">Tip: set a monthly budget for a category under Manage Categories to see how much is left.</p>`;
+}
+
+summaryMonth.addEventListener("change", renderMonthSummary);
 
 // ── Savings CRUD ──────────────────────────────
 function renderSavings() {
@@ -501,7 +679,7 @@ function renderCharts(data) {
         x: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
         y: {
           beginAtZero: true,
-          ticks: { color: "#94a3b8", callback: (v) => "$" + v },
+          ticks: { color: "#94a3b8", callback: (v) => "FJ$" + v },
           grid: { color: "#1e293b" },
         },
       },
@@ -561,7 +739,7 @@ incomeForm.addEventListener("submit", (e) => {
 
   saveIncome(rate, hours, period);
   // Save actual pay for the current month only
-  const curKey = new Date().toISOString().slice(0, 7);
+  const curKey = thisMonthStr();
   setActualPay(curKey, actual);
   refreshPaySummary();
 });
@@ -587,7 +765,7 @@ function refreshPaySummary() {
   const expectedTakeHome  = expectedGross - expectedDeduction;
 
   // Check for a per-month actual pay override for the current month
-  const curMonthKey = now.toISOString().slice(0, 7);
+  const curMonthKey = thisMonthStr();
   const actualPay = getActualPay(curMonthKey);
 
   // Use actual pay for balance/savings if provided, otherwise expected
@@ -600,7 +778,7 @@ function refreshPaySummary() {
   const totalExpenses = allExpenses.reduce((s, e) => s + e.amount, 0);
   const totalSaved    = allSavings.reduce((s, e) => s + e.amount, 0);
 
-  const curMonthPx = now.toISOString().slice(0, 7);
+  const curMonthPx = thisMonthStr();
   const curMonthExpenses = allExpenses
     .filter((e) => e.date.startsWith(curMonthPx))
     .reduce((s, e) => s + e.amount, 0);
@@ -881,7 +1059,7 @@ function renderSavingsChart() {
         x: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
         y: {
           beginAtZero: true,
-          ticks: { color: "#94a3b8", callback: (v) => "$" + v },
+          ticks: { color: "#94a3b8", callback: (v) => "FJ$" + v },
           grid: { color: "#1e293b" },
         },
       },
@@ -903,34 +1081,66 @@ document.getElementById("savingsTable").addEventListener("change", (e) => {
 });
 
 // ── Category management ───────────────────────
+const categoryKind = document.getElementById("categoryKind");
+categoryKind.addEventListener("change", renderCategories);
+
 addCatBtn.addEventListener("click", () => {
   const name = newCatInput.value.trim();
   if (!name) return;
-  const cats = loadCategories();
+  const isIncome = categoryKind.value === "income";
+  const cats = isIncome ? loadIncomeCategories() : loadCategories();
   if (cats.some((c) => c.toLowerCase() === name.toLowerCase())) {
     return alert("Category already exists.");
   }
   cats.push(name);
-  saveCategories(cats);
+  isIncome ? saveIncomeCategories(cats) : saveCategories(cats);
   newCatInput.value = "";
   renderCategories();
+});
+
+newCatInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); addCatBtn.click(); }
 });
 
 categoryList.addEventListener("click", (e) => {
   const btn = e.target.closest(".remove-cat");
   if (!btn) return;
   const catName = btn.dataset.cat;
-  const cats = loadCategories().filter((c) => c !== catName);
-  saveCategories(cats);
+  if (categoryKind.value === "income") {
+    saveIncomeCategories(loadIncomeCategories().filter((c) => c !== catName));
+  } else {
+    saveCategories(loadCategories().filter((c) => c !== catName));
+    const budgets = loadBudgets();
+    if (catName in budgets) { delete budgets[catName]; saveBudgets(budgets); }
+  }
   renderCategories();
+  render();
+});
+
+categoryList.addEventListener("change", (e) => {
+  const input = e.target.closest(".cat-budget");
+  if (!input) return;
+  const budgets = loadBudgets();
+  const v = parseFloat(input.value);
+  if (v > 0) budgets[input.dataset.cat] = Math.round(v * 100) / 100;
+  else delete budgets[input.dataset.cat];
+  saveBudgets(budgets);
+  renderMonthSummary();
 });
 
 // ── Init ──────────────────────────────────────
+/** Today's date in the user's own time zone (Fiji is UTC+12, so toISOString() gives yesterday's date every morning). */
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function thisMonthStr() {
+  return todayStr().slice(0, 7);
 }
 
 addDate.value = todayStr();
+incomeDate.value = todayStr();
+summaryMonth.value = thisMonthStr();
 savingsDateInput.value = todayStr();
 mycashDateInput.value  = todayStr();
 mpaisaDateInput.value  = todayStr();
@@ -955,6 +1165,10 @@ otherBankDateInput.value = todayStr();
   }
 })();
 
+// Store the default lists so they can be synced and edited like any other.
+if (!localStorage.getItem(CAT_KEY)) saveCategories(DEFAULT_CATS.slice());
+if (!localStorage.getItem(INCOME_CAT_KEY)) saveIncomeCategories(DEFAULT_INCOME_CATS.slice());
+
 renderCategories();
 
 // Restore saved income settings into form
@@ -965,7 +1179,7 @@ if (_savedIncome) {
   payPeriod.value   = _savedIncome.period;
   // Migrate old single actualPay to per-month if present
   if (_savedIncome.actualPay) {
-    const curKey = new Date().toISOString().slice(0, 7);
+    const curKey = thisMonthStr();
     if (!getActualPay(curKey)) setActualPay(curKey, _savedIncome.actualPay);
     const migrated = { ..._savedIncome };
     delete migrated.actualPay;
@@ -973,7 +1187,7 @@ if (_savedIncome) {
   }
 }
 // Restore current month's actual pay into the form field
-const _curActual = getActualPay(new Date().toISOString().slice(0, 7));
+const _curActual = getActualPay(thisMonthStr());
 if (_curActual) actualPayInput.value = _curActual;
 
 // ── PDF export ────────────────────────────────
@@ -1003,7 +1217,7 @@ document.getElementById("exportPDF").addEventListener("click", () => {
     const violet = [167, 139, 250]; // violet-400
 
     // ── Helpers ──
-    const $  = (n) => "$" + Number(n).toFixed(2);
+    const $  = (n) => fmt(n);
     const rr = (c) => pdf.setTextColor(c[0], c[1], c[2]);
     const sectionTitle = (text) => {
       if (y > pageH - 25) { pdf.addPage(); y = 14; }
@@ -1131,7 +1345,7 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       const gross = daily * days;
       const ded   = gross * 0.08;
       const net   = gross - ded;
-      const curKey = new Date().toISOString().slice(0, 7);
+      const curKey = thisMonthStr();
       const actual = getActualPay(curKey);
       const effective = (actual != null && actual > 0) ? actual : net;
       const balance   = effective - gTotal - sTotal;
@@ -1320,7 +1534,7 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       pdf.text("Expense Tracker · Page " + p + " of " + totalPages, pw / 2, ph - 6, { align: "center" });
     }
 
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = todayStr();
     pdf.save(`expense-report-${dateStr}.pdf`);
   } catch (err) {
     console.error("PDF generation failed:", err);
@@ -1332,3 +1546,17 @@ document.getElementById("exportPDF").addEventListener("click", () => {
 });
 
 render();
+
+/** Re-read everything from storage and redraw (used after cloud sync pulls data). */
+window.refreshAll = function () {
+  renderCategories();
+  const inc = loadIncome();
+  if (inc) {
+    hourlyRate.value  = inc.rate;
+    hoursPerDay.value = inc.hours;
+    payPeriod.value   = inc.period;
+  }
+  const curActual = getActualPay(thisMonthStr());
+  actualPayInput.value = curActual || "";
+  render();
+};
