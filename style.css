@@ -492,6 +492,25 @@ details.filters[open] .filters-body { animation: rise-in 300ms var(--ease-out) b
   .hero::after, .bar-fill::after { display: none; }
 }
 
+/* ── 100-day challenge ── */
+.ch-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0.35rem; }
+.ch-day {
+  aspect-ratio: 1; border-radius: 0.6rem; border: 1px solid rgb(var(--slate-700));
+  background: rgb(var(--slate-800) / 0.5); color: rgb(var(--slate-300));
+  font-size: clamp(0.62rem, 2.6vw, 0.8rem); font-weight: 600; font-variant-numeric: tabular-nums;
+  display: grid; place-items: center; cursor: pointer;
+  transition: background-color var(--dur) ease, color var(--dur) ease, transform 160ms var(--ease-out);
+}
+.ch-day:hover:not(:disabled) { transform: translateY(-1px); border-color: rgb(var(--emerald-500) / 0.6); }
+.ch-day:focus-visible { outline: 2px solid rgb(var(--primary)); outline-offset: 2px; }
+.ch-day.is-done { background: rgb(var(--emerald-500)); border-color: rgb(var(--emerald-500)); color: #fff; }
+.ch-day.is-today:not(.is-done) { border: 2px solid rgb(var(--primary)); color: rgb(var(--primary)); animation: pulse-ring 1.6s ease-out infinite; }
+.ch-day.is-missed { border-style: dashed; color: rgb(var(--amber-500)); }
+.ch-day:disabled { opacity: 0.35; cursor: default; }
+.ch-day.just-done { animation: ch-pop 420ms var(--ease-out); }
+@keyframes ch-pop { 0% { transform: scale(0.7); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ch-day.is-today { animation: none !important; } }
+
 /* ── First-run setup ── */
 #setup:not(.hidden) { animation: fade-in 220ms ease both; }
 #setup:not(.hidden) > div { animation: sheet-up 420ms var(--ease-spring) both; }

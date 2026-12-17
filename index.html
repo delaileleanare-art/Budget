@@ -635,6 +635,43 @@
 
       <!-- ═══════════════ SAVINGS & WALLETS ═══════════════ -->
       <section class="view space-y-4" data-view-panel="save" aria-label="Savings and wallets" hidden>
+        <div id="challengeCard" class="card p-4">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h2 class="card-title">100-day saving challenge</h2>
+              <p class="text-sm text-slate-400 mt-0.5">Day 1 save FJ$1, day 2 save FJ$2, all the way to day 100. That's FJ$5,050.</p>
+            </div>
+            <span id="chStreak" class="chip" hidden></span>
+          </div>
+
+          <div id="chIntro" class="mt-4 flex flex-wrap items-end gap-3">
+            <label class="block">
+              <span class="field-label">Start on</span>
+              <input id="chStart" type="date" class="field" />
+            </label>
+            <button id="chBegin" class="btn btn-primary" type="button">Start the challenge</button>
+          </div>
+
+          <div id="chBody" class="mt-4 space-y-4" hidden>
+            <div class="grid grid-cols-3 gap-3">
+              <div class="stat"><div class="stat-label">Saved</div><div id="chSaved" class="money stat-value text-emerald-400">FJ$0</div></div>
+              <div class="stat"><div class="stat-label">To go</div><div id="chLeft" class="money stat-value">FJ$5,050</div></div>
+              <div class="stat"><div class="stat-label">Days done</div><div id="chCount" class="stat-value">0 / 100</div></div>
+            </div>
+            <div class="bar-track" role="progressbar" aria-label="Challenge progress" aria-valuemin="0" aria-valuemax="100" id="chBar">
+              <div class="bar-fill bg-emerald-500" data-key="challenge" data-pct="0"></div>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <button id="chSave" class="btn btn-lagoon" type="button">Save today</button>
+              <p id="chNote" class="text-sm text-slate-400"></p>
+            </div>
+            <div id="chGrid" class="ch-grid" role="group" aria-label="Challenge days. Tap a day to mark it saved."></div>
+            <div class="flex justify-between items-center text-xs text-slate-400">
+              <span id="chDates"></span>
+              <button id="chReset" class="btn btn-ghost text-xs" type="button">Start over</button>
+            </div>
+          </div>
+        </div>
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
           <div class="card p-4">
             <h2 class="card-title mb-3">Add savings</h2>
@@ -933,6 +970,8 @@
     <script src="motion.js"></script>
     <script src="main.js"></script>
     <script src="family.js"></script>
+    <script src="challenge.js"></script>
+    <script src="challenge-ui.js"></script>
     <script src="setup.js"></script>
     <script src="auth-ui.js"></script>
     <script src="ui.js"></script>

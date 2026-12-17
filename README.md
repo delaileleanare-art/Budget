@@ -30,6 +30,10 @@ Recording your pay ("Got paid?") swaps the expected amount for the real one. The
   Today this is practice mode: you send the money yourself and mark it as sent. A licensed bank or wallet provider can
   later plug into `Transfers.registerProvider()`. Planned transfers stay on the device for now (not synced).
 
+## 100-day saving challenge
+
+On the Save tab: day 1 save FJ$1, day 2 FJ$2 … day 100 FJ$100, FJ$5,050 in all. Tap "Save day N" or tap a day on the grid; missed days can be caught up, and tapping a saved day unticks it. Each day saved is a normal Savings entry (id `chal-<start>-<day>`), so it shows in the Savings list and syncs. Only the start date is stored, in `incomeSettings.challenge`.
+
 ## Look and motion
 
 - Light ocean theme by default (sand, navy, lagoon green, coral, from the Figma screens); the
@@ -70,6 +74,7 @@ which matters on shared phones.
 | `main.js` | Budget logic, stored in `localStorage` |
 | `finance.js` | Pay, FNPF, family %s and monthly breakdown maths, exact to the cent with [currency.js](https://currency.js.org) |
 | `setup.js` | First-run setup: fortnightly pay, last payday, family |
+| `challenge.js` / `challenge-ui.js` | 100-day saving challenge maths (tested) and its card |
 | `family.js` | Family profile (single/married, partner, children), % set aside per person, planned transfers |
 | `transfers.js` | Transfer foundation: accounts, statuses and a provider interface. Only a practice provider exists, **no money is moved** |
 | `tests/` | Maths tests: `npm install && npm test` |
