@@ -215,17 +215,29 @@
 
         <!-- Charts -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 enter enter-4">
-          <div class="card p-4">
-            <h3 class="card-title mb-2">By category</h3>
-            <div class="chart-box"><canvas id="catChart"></canvas></div>
+          <div class="card p-4 viz">
+            <div class="viz-head">
+              <div><h3 class="card-title">Where it went</h3><p id="catSub" class="card-sub">Spending by category</p></div>
+              <div class="text-right"><div id="catTotal" class="money display viz-kpi">FJ$0</div><div class="card-sub">spent</div></div>
+            </div>
+            <div class="viz-split">
+              <div class="chart-box chart-donut"><canvas id="catChart" role="img" aria-label="Spending by category"></canvas></div>
+              <ol id="catList" class="viz-list" aria-label="Spending by category"></ol>
+            </div>
           </div>
-          <div class="card p-4">
-            <h3 class="card-title mb-2">Spending over time</h3>
-            <div class="chart-box"><canvas id="dayChart"></canvas></div>
+          <div class="card p-4 viz">
+            <div class="viz-head">
+              <div><h3 class="card-title">Daily spending</h3><p id="daySub" class="card-sub"></p></div>
+              <div class="text-right"><div id="dayAvg" class="money display viz-kpi">FJ$0</div><div class="card-sub">a day on average</div></div>
+            </div>
+            <div class="chart-box"><canvas id="dayChart" role="img" aria-label="Spending each day"></canvas></div>
           </div>
-          <div class="card p-4">
-            <h3 class="card-title mb-2">Savings growth</h3>
-            <div class="chart-box"><canvas id="savingsChart"></canvas></div>
+          <div class="card p-4 viz">
+            <div class="viz-head">
+              <div><h3 class="card-title">Savings growth</h3><p id="saveSub" class="card-sub"></p></div>
+              <div class="text-right"><div id="saveTotal" class="money display viz-kpi text-emerald-400">FJ$0</div><div class="card-sub">saved so far</div></div>
+            </div>
+            <div class="chart-box"><canvas id="savingsChart" role="img" aria-label="Savings over time"></canvas></div>
           </div>
         </div>
 

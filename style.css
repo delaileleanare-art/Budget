@@ -599,6 +599,23 @@ details.filters[open] .filters-body { animation: rise-in 300ms var(--ease-out) b
   .hero-pattern, .hero-pill .pulse { animation: none !important; }
 }
 
+/* ── Charts ── */
+.viz { display: flex; flex-direction: column; gap: 0.75rem; }
+.viz-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; }
+.viz-kpi { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
+.viz-split { display: grid; grid-template-columns: 8.5rem 1fr; gap: 1rem; align-items: center; }
+.chart-donut { height: 8.5rem !important; }
+.viz-list { display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.8rem; min-width: 0; }
+.viz-list li { display: grid; grid-template-columns: 0.6rem 1fr auto; column-gap: 0.5rem; row-gap: 0.25rem; align-items: center; }
+.viz-list .sw { width: 0.6rem; height: 0.6rem; border-radius: 3px; }
+.viz-list .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viz-list .amt { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; white-space: nowrap; }
+.viz-list .trk { grid-column: 2 / 4; height: 4px; border-radius: 4px; background: rgb(var(--slate-800)); overflow: hidden; }
+.viz-list .trk span { display: block; height: 100%; border-radius: 4px; width: 0; transition: width 900ms var(--ease-out); }
+.viz-list .pc { font-size: 0.7rem; font-weight: 500; color: rgb(var(--slate-400)); font-variant-numeric: tabular-nums; margin-left: 0.2rem; }
+.viz-empty { display: grid; place-items: center; text-align: center; height: 100%; color: rgb(var(--slate-400)); font-size: 0.85rem; padding: 1rem; }
+@media (max-width: 360px) { .viz-split { grid-template-columns: 1fr; } .chart-donut { width: 9rem; margin: 0 auto; } }
+
 /* ── First-run setup ── */
 #setup:not(.hidden) { animation: fade-in 220ms ease both; }
 #setup:not(.hidden) > div { animation: sheet-up 420ms var(--ease-spring) both; }

@@ -808,6 +808,14 @@ exportCSV.addEventListener("click", (e) => {
 let catChart = null;
 let dayChart = null;
 
+// Category colours: a fixed order checked for colour-blind separation in both themes
+// (dataviz validator: light on white, dark on the night card). A category keeps its
+// colour by its place in your category list, so filtering never repaints it.
+const CAT_COLOURS = {
+  ocean: ["#0E9F8E", "#F47230", "#257DE0", "#E9A21F", "#EE7FAC", "#008A17", "#6A4CE2", "#EC4647"],
+  night: ["#14A895", "#E76624", "#338CED", "#D28E05", "#E24D8B", "#0AAC23", "#9887EF", "#EB6263"],
+};
+
 /** Colours for charts, read from the active theme's CSS variables. */
 function chartTheme() {
   const css = getComputedStyle(document.documentElement);
@@ -815,102 +823,207 @@ function chartTheme() {
     const v = css.getPropertyValue("--" + name).trim().split(/\s+/).join(",");
     return a < 1 ? `rgba(${v},${a})` : `rgb(${v})`;
   };
+  const dark = document.documentElement.dataset.theme === "night";
   return {
-    palette: ["emerald-500", "rose-500", "amber-500", "sky-400", "violet-500", "cyan-500", "rose-300", "emerald-300"].map((n) => c(n)),
+    cats: CAT_COLOURS[dark ? "night" : "ocean"],
+    other: c("slate-500"),
     line: c("emerald-500"),
-    lineFill: c("emerald-500", 0.15),
-    accent: c("amber-500"),
-    accentFill: c("amber-500", 0.35),
+    lineFill: c("emerald-500", dark ? 0.22 : 0.16),
+    bar: c("emerald-500"),
+    barSoft: c("emerald-500", 0.45),
     tick: c("slate-400"),
-    grid: c("slate-700", 0.6),
-    legend: c("slate-300"),
-    card: c("slate-900"),
+    grid: c("slate-700", dark ? 0.5 : 0.7),
+    ink: c("slate-100"),
+    ink2: c("slate-400"),
+    card: c("card"),
   };
 }
-/** Shared Chart.js options: theme colours and motion that respects reduced-motion. */
+
+/** "FJ$1.2k" style axis ticks so the y-axis stays narrow. */
+function shortMoney(v) {
+  const a = Math.abs(v);
+  if (a >= 1000) return "$" + (v / 1000).toFixed(a >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k";
+  return "$" + Math.round(v);
+}
+
+/** Shared Chart.js options: quiet axes, one tooltip style, motion that respects reduced-motion. */
 function chartBase(t) {
   return {
     maintainAspectRatio: false,
-    animation: Motion.reduced() ? false : { duration: 800, easing: "easeOutQuart" },
-    plugins: { legend: { labels: { color: t.legend, boxWidth: 12, padding: 12, usePointStyle: true } } },
+    animation: Motion.reduced() ? false : { duration: 700, easing: "easeOutQuart" },
+    interaction: { mode: "index", intersect: false },
+    layout: { padding: { top: 6, right: 4 } },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: t.card, titleColor: t.ink, bodyColor: t.ink, borderColor: t.grid, borderWidth: 1,
+        padding: 10, cornerRadius: 10, displayColors: false, caretSize: 5,
+        titleFont: { family: "Inter", weight: "600", size: 12 }, bodyFont: { family: "Inter", size: 12 },
+      },
+    },
+  };
+}
+function chartScales(t, xOpts = {}) {
+  return {
+    x: { grid: { display: false }, border: { color: t.grid },
+      ticks: { color: t.tick, maxRotation: 0, autoSkip: true, autoSkipPadding: 14, font: { family: "Inter", size: 11 } }, ...xOpts },
+    y: { beginAtZero: true, border: { display: false }, grid: { color: t.grid, drawTicks: false },
+      ticks: { color: t.tick, padding: 8, maxTicksLimit: 5, font: { family: "Inter", size: 11 }, callback: shortMoney } },
   };
 }
 
+/** Dashed average line across a bar chart, labelled at the right. */
+const avgLinePlugin = {
+  id: "avgLine",
+  afterDatasetsDraw(chart, _args, opts) {
+    if (!opts || !(opts.value > 0)) return;
+    const { ctx, chartArea: a, scales: { y } } = chart;
+    const py = y.getPixelForValue(opts.value);
+    if (py < a.top || py > a.bottom) return;
+    ctx.save();
+    ctx.strokeStyle = opts.color; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(a.left, py); ctx.lineTo(a.right, py); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = opts.color; ctx.font = "600 11px Inter, sans-serif";
+    ctx.textAlign = "right"; ctx.fillText("avg", a.right, py - 5);
+    ctx.restore();
+  },
+};
+
+/** Big total in the middle of the donut. */
+const donutCentrePlugin = {
+  id: "donutCentre",
+  afterDraw(chart, _args, opts) {
+    if (!opts || opts.text == null) return;
+    const { ctx, chartArea: a } = chart;
+    const x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
+    ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = opts.color; ctx.font = "800 18px 'Bricolage Grotesque', Inter, sans-serif";
+    ctx.fillText(opts.text, x, y - 6);
+    ctx.fillStyle = opts.sub; ctx.font = "500 11px Inter, sans-serif";
+    ctx.fillText(opts.label, x, y + 12);
+    ctx.restore();
+  },
+};
+
+function emptyChart(canvas, msg) {
+  const box = canvas.parentElement;
+  let el = box.querySelector(".viz-empty");
+  if (!el) { el = document.createElement("div"); el.className = "viz-empty"; box.appendChild(el); }
+  el.textContent = msg;
+  el.hidden = !msg;
+  canvas.style.display = msg ? "none" : "";
+}
+
+/** Every day from a to b (YYYY-MM-DD), inclusive. */
+function daysBetween(a, b) {
+  const out = [];
+  const [y, m, d] = a.split("-").map(Number);
+  const cur = new Date(y, m - 1, d);
+  for (let i = 0; i < 400; i++) {
+    const iso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, "0")}-${String(cur.getDate()).padStart(2, "0")}`;
+    out.push(iso);
+    if (iso >= b) break;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return out;
+}
+
 function renderCharts(data) {
-  // ── Category pie chart ──
-  const catMap = {};
-  data.forEach((e) => {
-    catMap[e.category] = Finance.currency(catMap[e.category] || 0).add(e.amount).value;
-  });
-  const catLabels = Object.keys(catMap);
-  const catValues = Object.values(catMap);
-
   const t = chartTheme();
-  if (catChart) catChart.destroy();
-  catChart = new Chart(document.getElementById("catChart"), {
-    type: "doughnut",
-    data: {
-      labels: catLabels,
-      datasets: [{
-        data: catValues,
-        backgroundColor: catLabels.map((_, i) => t.palette[i % t.palette.length]),
-        borderColor: t.card,
-        borderWidth: 3,
-        hoverOffset: 8,
-      }],
-    },
-    options: {
-      ...chartBase(t),
-      cutout: "62%",
-      plugins: {
-        ...chartBase(t).plugins,
-        tooltip: { callbacks: { label: (c) => {
-          const total = Finance.sum(c.dataset.data);
-          return ` ${c.label}: ${fmt(c.parsed)} (${Finance.pct(c.parsed, total)}%)`;
-        } } },
+  const total = Finance.sum(data);
+
+  // ── Where it went: donut + ranked list (the list is the legend and the table) ──
+  const catMap = {};
+  data.forEach((e) => (catMap[e.category] = Finance.currency(catMap[e.category] || 0).add(e.amount).value));
+  const order = loadCategories();
+  const colourOf = (cat) => { const i = order.indexOf(cat); return i >= 0 && i < t.cats.length ? t.cats[i] : null; };
+  let rows = Object.entries(catMap).map(([cat, v]) => ({ cat, v, colour: colourOf(cat) }));
+  // Categories past the 8 colours fold into "Other" (never a made-up colour).
+  const other = rows.filter((r) => !r.colour);
+  rows = rows.filter((r) => r.colour);
+  if (other.length) rows.push({ cat: other.length === 1 ? other[0].cat : "Other", v: Finance.sum(other.map((r) => ({ amount: r.v }))), colour: t.other });
+  rows.sort((a, b) => b.v - a.v);
+
+  Motion.money(document.getElementById("catTotal"), total, fmt);
+  document.getElementById("catSub").textContent = rows.length ? `${rows.length} ${rows.length === 1 ? "category" : "categories"}` : "Spending by category";
+  const list = document.getElementById("catList");
+  list.innerHTML = rows.map((r) => {
+    const p = Math.round(Finance.pct(r.v, total) || 0);
+    return `<li><span class="sw" style="background:${r.colour}"></span><span class="nm">${escHtml(r.cat)} <span class="pc">${p}%</span></span>
+      <span class="amt money">${fmt(r.v)}</span>
+      <span class="trk"><span data-w="${p}" style="background:${r.colour}"></span></span></li>`;
+  }).join("");
+  requestAnimationFrame(() => requestAnimationFrame(() =>
+    list.querySelectorAll(".trk span").forEach((s) => (s.style.width = s.dataset.w + "%"))));
+
+  const catCanvas = document.getElementById("catChart");
+  if (catChart) { catChart.destroy(); catChart = null; }
+  emptyChart(catCanvas, rows.length ? "" : "No spending in this view yet.");
+  if (rows.length) {
+    catChart = new Chart(catCanvas, {
+      type: "doughnut",
+      plugins: [donutCentrePlugin],
+      data: { labels: rows.map((r) => r.cat), datasets: [{
+        data: rows.map((r) => r.v), backgroundColor: rows.map((r) => r.colour),
+        borderColor: t.card, borderWidth: 2, borderRadius: 4, hoverOffset: 4, spacing: 1,
+      }] },
+      options: {
+        ...chartBase(t),
+        cutout: "72%",
+        interaction: { mode: "nearest", intersect: true },
+        plugins: {
+          ...chartBase(t).plugins,
+          donutCentre: { text: (Finance.pct(rows[0].v, total) || 0) + "%", label: rows[0].cat.length > 12 ? rows[0].cat.slice(0, 11) + "…" : rows[0].cat, color: t.ink, sub: t.ink2 },
+          tooltip: { ...chartBase(t).plugins.tooltip, callbacks: {
+            label: (c) => `${c.label}: ${fmt(c.parsed)} · ${Finance.pct(c.parsed, total)}%`,
+          } },
+        },
+        animation: Motion.reduced() ? false : { animateRotate: true, duration: 800, easing: "easeOutQuart" },
       },
-      animation: Motion.reduced() ? false : { animateRotate: true, animateScale: true, duration: 900, easing: "easeOutQuart" },
-    },
-  });
+    });
+  }
 
-  // ── Spending-over-time line chart ──
+  // ── Daily spending: one bar per day (days with nothing show as gaps), dashed average ──
   const dayMap = {};
-  data.forEach((e) => {
-    dayMap[e.date] = Finance.currency(dayMap[e.date] || 0).add(e.amount).value;
-  });
-  const dayLabels = Object.keys(dayMap).sort();
-  const dayValues = dayLabels.map((d) => dayMap[d]);
-
-  if (dayChart) dayChart.destroy();
-  dayChart = new Chart(document.getElementById("dayChart"), {
-    type: "line",
-    data: {
-      labels: dayLabels.map(fmtDate),
-      datasets: [{
-        label: "Spent",
-        data: dayValues,
-        borderColor: t.line,
-        backgroundColor: t.lineFill,
-        fill: true,
-        tension: 0.35,
-        pointRadius: 3,
-        pointHoverRadius: 6,
-        pointBackgroundColor: t.line,
-      }],
-    },
-    options: {
-      ...chartBase(t),
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { ticks: { color: t.tick }, grid: { display: false } },
-        y: {
-          beginAtZero: true,
-          ticks: { color: t.tick, callback: (v) => "FJ$" + v },
-          grid: { color: t.grid },
+  data.forEach((e) => (dayMap[e.date] = Finance.currency(dayMap[e.date] || 0).add(e.amount).value));
+  const dates = Object.keys(dayMap).sort();
+  const dayCanvas = document.getElementById("dayChart");
+  if (dayChart) { dayChart.destroy(); dayChart = null; }
+  emptyChart(dayCanvas, dates.length ? "" : "Add an expense to see your daily spending.");
+  const last = dates.length ? (todayStr() > dates[dates.length - 1] && todayStr().slice(0, 7) === dates[dates.length - 1].slice(0, 7) ? todayStr() : dates[dates.length - 1]) : null;
+  let days = dates.length ? daysBetween(dates[0], last) : [];
+  if (days.length > 62) days = days.slice(-62);
+  const vals = days.map((d) => dayMap[d] || 0);
+  const avg = days.length ? Finance.currency(Finance.sum(vals.map((v) => ({ amount: v })))).divide(days.length).value : 0;
+  Motion.money(document.getElementById("dayAvg"), avg, fmt);
+  document.getElementById("daySub").textContent = days.length
+    ? `${shortDate(days[0])} – ${shortDate(days[days.length - 1])} · ${days.length} ${days.length === 1 ? "day" : "days"}` : "";
+  if (days.length) {
+    const peak = Math.max(...vals);
+    dayChart = new Chart(dayCanvas, {
+      type: "bar",
+      plugins: [avgLinePlugin],
+      data: { labels: days.map(shortDate), datasets: [{
+        label: "Spent", data: vals,
+        backgroundColor: vals.map((v) => (v === peak && v > 0 ? t.bar : t.barSoft)),
+        hoverBackgroundColor: t.bar,
+        borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: "bottom",
+        maxBarThickness: 22, categoryPercentage: 0.8, barPercentage: 0.9, minBarLength: 0,
+      }] },
+      options: {
+        ...chartBase(t),
+        scales: chartScales(t, { ticks: { color: t.tick, maxRotation: 0, autoSkip: true, maxTicksLimit: 6, font: { family: "Inter", size: 11 } } }),
+        plugins: {
+          ...chartBase(t).plugins,
+          avgLine: { value: avg, color: t.ink2 },
+          tooltip: { ...chartBase(t).plugins.tooltip, callbacks: {
+            title: (items) => fmtDate(days[items[0].dataIndex]),
+            label: (c) => (c.parsed.y > 0 ? `Spent ${fmt(c.parsed.y)}` : "Nothing spent"),
+          } },
         },
       },
-    },
-  });
+    });
+  }
 }
 
 // ── Per-month actual pay storage ───────────────
@@ -1219,72 +1332,70 @@ function renderSavingsProjection({ catList, rows, totals, yearly, household }) {
 
 let savingsChart = null;
 
+/** Savings growth: running total over time (by day for the first two months, then by month). */
 function renderSavingsChart() {
-  const entries = loadSavings();
+  const entries = loadSavings().filter((e) => e.date).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const canvas = document.getElementById("savingsChart");
+  if (savingsChart) { savingsChart.destroy(); savingsChart = null; }
+  const total = Finance.sum(entries);
+  Motion.money(document.getElementById("saveTotal"), total, fmt);
   if (!entries.length) {
-    if (savingsChart) { savingsChart.destroy(); savingsChart = null; }
+    document.getElementById("saveSub").textContent = "";
+    emptyChart(canvas, "Add savings to watch your total grow.");
     return;
   }
-
-  // Group savings by month
-  const monthMap = {};
-  entries.forEach((e) => {
-    const key = e.date.slice(0, 7); // "2026-02"
-    monthMap[key] = Finance.currency(monthMap[key] || 0).add(e.amount).value;
-  });
-
-  const sortedKeys = Object.keys(monthMap).sort();
-  const labels = sortedKeys.map((k) => {
-    const [y, m] = k.split("-");
-    return MONTH_NAMES[parseInt(m, 10) - 1] + " " + y;
-  });
-  const monthlyArr = sortedKeys.map((k) => Math.round(monthMap[k] * 100) / 100);
-
-  // Cumulative
-  const cumulArr = [];
-  let cumul = 0;
-  monthlyArr.forEach((v) => { cumul += v; cumulArr.push(Math.round(cumul * 100) / 100); });
-
+  emptyChart(canvas, "");
   const t = chartTheme();
-  if (savingsChart) savingsChart.destroy();
-  savingsChart = new Chart(document.getElementById("savingsChart"), {
-    type: "bar",
-    data: {
-      labels,
-      datasets: [
-        {
-          label: "Monthly Saved",
-          data: monthlyArr,
-          backgroundColor: t.accentFill,
-          borderColor: t.accent,
-          borderWidth: 1,
-          borderRadius: 6,
-          order: 2,
-        },
-        {
-          label: "Cumulative Savings",
-          data: cumulArr,
-          type: "line",
-          borderColor: t.line,
-          backgroundColor: t.lineFill,
-          fill: true,
-          tension: 0.35,
-          pointRadius: 3,
-          pointBackgroundColor: t.line,
-          order: 1,
-        },
-      ],
-    },
+  const first = entries[0].date, end = todayStr() > entries[entries.length - 1].date ? todayStr() : entries[entries.length - 1].date;
+  const span = isoDayDiff(first, end);
+  let labels, points, tips;
+  if (span <= 62) {
+    const days = daysBetween(first, end);
+    const byDay = {};
+    entries.forEach((e) => (byDay[e.date] = Finance.currency(byDay[e.date] || 0).add(e.amount).value));
+    let run = Finance.currency(0);
+    points = days.map((d) => (run = run.add(byDay[d] || 0)).value);
+    labels = days.map(shortDate);
+    tips = days.map(fmtDate);
+  } else {
+    const months = [];
+    const [fy, fm] = first.split("-").map(Number);
+    const [ey, em] = end.split("-").map(Number);
+    for (let y = fy, m = fm; y < ey || (y === ey && m <= em); m === 12 ? (y++, m = 1) : m++) months.push(`${y}-${String(m).padStart(2, "0")}`);
+    const byMonth = {};
+    entries.forEach((e) => { const k = e.date.slice(0, 7); byMonth[k] = Finance.currency(byMonth[k] || 0).add(e.amount).value; });
+    let run = Finance.currency(0);
+    points = months.map((k) => (run = run.add(byMonth[k] || 0)).value);
+    labels = months.map((k) => MONTH_NAMES[+k.slice(5) - 1].slice(0, 3) + " " + k.slice(2, 4));
+    tips = months.map((k) => MONTH_NAMES[+k.slice(5) - 1] + " " + k.slice(0, 4));
+  }
+  const thisMonth = Finance.sum(entries.filter((e) => e.date.slice(0, 7) === todayStr().slice(0, 7)));
+  document.getElementById("saveSub").textContent = `${fmt(thisMonth)} this month · since ${shortDate(first)}`;
+
+  savingsChart = new Chart(canvas, {
+    type: "line",
+    data: { labels, datasets: [{
+      label: "Saved so far", data: points,
+      borderColor: t.line, borderWidth: 2, stepped: "before",
+      fill: true,
+      backgroundColor: (ctx) => {
+        const a = ctx.chart.chartArea;
+        if (!a) return t.lineFill;
+        const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+        g.addColorStop(0, t.lineFill); g.addColorStop(1, "rgba(0,0,0,0)");
+        return g;
+      },
+      pointRadius: (ctx) => (ctx.dataIndex === points.length - 1 ? 4 : 0),
+      pointBackgroundColor: t.line, pointBorderColor: t.card, pointBorderWidth: 2,
+      pointHoverRadius: 5, pointHitRadius: 12,
+    }] },
     options: {
       ...chartBase(t),
-      scales: {
-        x: { ticks: { color: t.tick }, grid: { display: false } },
-        y: {
-          beginAtZero: true,
-          ticks: { color: t.tick, callback: (v) => "FJ$" + v },
-          grid: { color: t.grid },
-        },
-      },
+      scales: chartScales(t, { ticks: { color: t.tick, maxRotation: 0, autoSkip: true, maxTicksLimit: 5, font: { family: "Inter", size: 11 } } }),
+      plugins: { ...chartBase(t).plugins, tooltip: { ...chartBase(t).plugins.tooltip, callbacks: {
+        title: (items) => tips[items[0].dataIndex],
+        label: (c) => `Saved so far ${fmt(c.parsed.y)}`,
+      } } },
     },
   });
 }
