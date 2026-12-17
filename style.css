@@ -227,6 +227,28 @@ body {
 .field-label { display: block; margin-bottom: 0.3rem; font-size: 0.8rem; font-weight: 500; color: rgb(var(--slate-300)); }
 .field-amount { font-size: 1.25rem; font-weight: 650; }
 
+/* Segmented choice (single / married, yes / no) */
+.seg { display: inline-flex; padding: 0.25rem; gap: 0.25rem; border-radius: 0.9rem; background: rgb(var(--slate-800)); border: 1px solid rgb(var(--slate-700)); }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: block; padding: 0.45rem 1rem; border-radius: 0.7rem; font-weight: 600; font-size: 0.875rem; color: rgb(var(--slate-400));
+  cursor: pointer; transition: background-color var(--dur) var(--ease-out), color var(--dur) ease, box-shadow var(--dur) ease; }
+.seg input:checked + span { background: rgb(var(--card)); color: rgb(var(--slate-100)); box-shadow: 0 2px 8px -2px rgb(var(--shadow) / 0.2); }
+.seg input:focus-visible + span { outline: 3px solid rgb(var(--emerald-500) / 0.55); outline-offset: 1px; }
+
+.reveal:not([hidden]) { animation: rise-in 320ms var(--ease-out) both; }
+.stepper { display: inline-flex; align-items: center; gap: 0.35rem; }
+.pct-row { display: flex; align-items: center; gap: 0.5rem; }
+.pct-row .field { width: 5.5rem; text-align: right; }
+.pct-sign { color: rgb(var(--slate-400)); font-weight: 600; }
+.pct-amt { margin-left: auto; font-weight: 700; color: rgb(var(--violet-400)); }
+.kid { border-radius: 1rem; border: 1px solid rgb(var(--slate-700)); background: rgb(var(--slate-800) / 0.6); padding: 0.75rem; }
+.status { font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+.status-planned { background: rgb(var(--sky-400) / 0.15); color: rgb(var(--sky-400)); }
+.status-done { background: rgb(var(--emerald-500) / 0.15); color: rgb(var(--emerald-400)); }
+.status-cancelled, .status-failed { background: rgb(var(--rose-500) / 0.12); color: rgb(var(--rose-400)); }
+.status-pending { background: rgb(var(--amber-500) / 0.15); color: rgb(var(--amber-400)); }
+
 /* ── Buttons ── */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;

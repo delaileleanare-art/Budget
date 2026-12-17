@@ -13,6 +13,16 @@ wallet balances (M-PAiSA, MyCash, banks) in Fijian dollars.
 - **Savings** and wallet/bank balances
 - **Sign-in and cloud backup** (optional) with Supabase, so a budget follows you across phones
 
+## Family and transfers
+
+- **Family** (Income tab): single or married; if married, whether your partner works and their pay; children.
+  A working partner's pay counts in household income, and "left per person" splits what's left across the household.
+- Set a **% of your income** for your partner and each child. It shows in FJ$, comes out of "left to spend",
+  and appears in the pay summary, monthly breakdown and PDF.
+- **Family transfers** turn a payday into planned transfers per person (with their M-PAiSA, MyCash or bank, last 4 digits only).
+  Today this is practice mode: you send the money yourself and mark it as sent. A licensed bank or wallet provider can
+  later plug into `Transfers.registerProvider()`. Planned transfers stay on the device for now (not synced).
+
 ## Look and motion
 
 - Light ocean theme by default (sand, navy, lagoon green, coral, from the Figma screens); the
@@ -51,6 +61,10 @@ which matters on shared phones.
 | `index.html` | Layout: Home, Spending, Income, Savings & wallets, Settings (Tailwind via CDN) |
 | `style.css` | Theme tokens (light "ocean" default, dark "night"), components and animations |
 | `main.js` | Budget logic, stored in `localStorage` |
+| `finance.js` | Pay, FNPF, family %s and monthly breakdown maths, exact to the cent with [currency.js](https://currency.js.org) |
+| `family.js` | Family profile (single/married, partner, children), % set aside per person, planned transfers |
+| `transfers.js` | Transfer foundation: accounts, statuses and a provider interface. Only a practice provider exists, **no money is moved** |
+| `tests/` | Maths tests: `npm install && npm test` |
 | `motion.js` | Animation helpers: count-up totals, progress fills, toasts with Undo, row enter/exit |
 | `ui.js` | Section navigation (bottom bar on phones, tabs on desktop), theme switch, + button |
 | `cloud.js` | Supabase sign-in and two-way sync of `localStorage` data |

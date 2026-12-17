@@ -268,8 +268,8 @@ function render() {
   const filtered = getFiltered().filter((e) => e.category !== "Savings");
 
   // Totals
-  const gSum = all.reduce((s, e) => s + e.amount, 0);
-  const fSum = filtered.reduce((s, e) => s + e.amount, 0);
+  const gSum = all.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
+  const fSum = filtered.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
   Motion.money(globalTotal, gSum, fmt);
   Motion.money(filterTotal, fSum, fmt);
 
@@ -404,7 +404,7 @@ expenseBody.addEventListener("click", (e) => {
 // ── Income CRUD ───────────────────────────────
 function renderIncome() {
   const all = loadIncomeEntries();
-  Motion.money(incomeTotalEl, all.reduce((s, e) => s + e.amount, 0), fmt);
+  Motion.money(incomeTotalEl, all.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0), fmt);
   if (all.length === 0) {
     incomeBody.innerHTML = emptyRow(5, "No income yet. Add your pay, business takings or remittances.");
     return;
@@ -457,15 +457,25 @@ function renderMonthSummary() {
   const month = summaryMonth.value || thisMonthStr();
   const inMonth = (e) => e.date && e.date.slice(0, 7) === month;
 
-  const income   = loadIncomeEntries().filter(inMonth).reduce((s, e) => s + e.amount, 0);
+  const ownIncome = Finance.sum(loadIncomeEntries().filter(inMonth));
   const expenses = load().filter((e) => e.category !== "Savings" && inMonth(e));
-  const spent    = expenses.reduce((s, e) => s + e.amount, 0);
-  const saved    = loadSavings().filter(inMonth).reduce((s, e) => s + e.amount, 0);
-  const left     = income - spent - saved;
+  const spent    = expenses.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
+  const saved    = loadSavings().filter(inMonth).reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
+  // Household view: a working partner's pay (from Family) counts as money in;
+  // family set-asides come out of your own income.
+  const homeFam  = Finance.household(loadFamily());
+  const income   = Finance.currency(ownIncome).add(homeFam.partnerMonthly).value;
+  const aside    = Finance.familyAllocations(homeFam, ownIncome).total;
+  const left     = Finance.currency(income).subtract(spent).subtract(saved).subtract(aside).value;
 
   Motion.money(document.getElementById("sumIncome"), income, fmt);
   Motion.money(document.getElementById("sumExpenses"), spent, fmt);
   Motion.money(document.getElementById("sumSavings"), saved, fmt);
+  const pctText = (v) => { const p = Finance.pct(v, income); return p == null ? "" : `${p}% of money in`; };
+  document.getElementById("sumIncomePct").textContent = homeFam.partnerMonthly > 0
+    ? `incl. partner ${fmt(homeFam.partnerMonthly)}` : "this month";
+  document.getElementById("sumExpensesPct").textContent = pctText(spent);
+  document.getElementById("sumSavingsPct").textContent  = pctText(saved);
   const leftEl = document.getElementById("sumLeft");
   Motion.money(leftEl, left, fmt);
   leftEl.classList.toggle("text-rose-200", left < 0);
@@ -480,13 +490,14 @@ function renderMonthSummary() {
       ? "Add your pay under Income to see what's left."
       : left < 0
         ? `You've gone ${fmt(-left)} over what came in this month.`
-        : `${Math.round(pctLeft)}% of ${fmt(income)} still free to spend.`;
+        : `${Math.round(pctLeft)}% of ${fmt(income)} still free to spend` +
+          (aside > 0 ? `, after ${fmt(aside)} set aside for family.` : ".");
   }
 
   // Budgets
   const budgets = loadBudgets();
   const byCat = {};
-  expenses.forEach((e) => (byCat[e.category] = (byCat[e.category] || 0) + e.amount));
+  expenses.forEach((e) => (byCat[e.category] = Finance.currency(byCat[e.category] || 0).add(e.amount).value));
   const rows = loadCategories()
     .filter((c) => budgets[c] > 0)
     .map((c) => {
@@ -500,7 +511,7 @@ function renderMonthSummary() {
       <div>
         <div class="flex justify-between gap-2 text-sm mb-1.5">
           <span class="font-medium">${escHtml(c)}</span>
-          <span class="money text-xs ${over ? "text-rose-400 font-semibold" : "text-slate-400"}">${fmt(used)} of ${fmt(limit)} · ${note}</span>
+          <span class="money text-xs ${over ? "text-rose-400 font-semibold" : "text-slate-400"}">${fmt(used)} of ${fmt(limit)} · ${Math.round((used / limit) * 100)}% · ${note}</span>
         </div>
         <div class="bar-track ${over ? "bar-over" : ""}" role="progressbar" aria-label="${escHtml(c)} budget used"
           aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
@@ -520,7 +531,7 @@ summaryMonth.addEventListener("change", renderMonthSummary);
 // ── Savings CRUD ──────────────────────────────
 function renderSavings() {
   const all = loadSavings();
-  const total = all.reduce((s, e) => s + e.amount, 0);
+  const total = all.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
   Motion.money(savingsTotalEl, total, fmt);
 
   if (all.length === 0) {
@@ -570,7 +581,7 @@ savingsTableBody.addEventListener("click", (e) => {
 // ── Account CRUD (MyCash, M-PAiSA, Other Banks) ──
 function renderAccountTable(key, bodyEl, totalEl, colorClass) {
   const all = loadAccount(key);
-  const total = all.reduce((s, e) => s + e.amount, 0);
+  const total = all.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
   Motion.money(totalEl, total, fmt);
 
   if (all.length === 0) {
@@ -705,7 +716,7 @@ function renderCharts(data) {
   // ── Category pie chart ──
   const catMap = {};
   data.forEach((e) => {
-    catMap[e.category] = (catMap[e.category] || 0) + e.amount;
+    catMap[e.category] = Finance.currency(catMap[e.category] || 0).add(e.amount).value;
   });
   const catLabels = Object.keys(catMap);
   const catValues = Object.values(catMap);
@@ -727,6 +738,13 @@ function renderCharts(data) {
     options: {
       ...chartBase(t),
       cutout: "62%",
+      plugins: {
+        ...chartBase(t).plugins,
+        tooltip: { callbacks: { label: (c) => {
+          const total = Finance.sum(c.dataset.data);
+          return ` ${c.label}: ${fmt(c.parsed)} (${Finance.pct(c.parsed, total)}%)`;
+        } } },
+      },
       animation: Motion.reduced() ? false : { animateRotate: true, animateScale: true, duration: 900, easing: "easeOutQuart" },
     },
   });
@@ -734,7 +752,7 @@ function renderCharts(data) {
   // ── Spending-over-time line chart ──
   const dayMap = {};
   data.forEach((e) => {
-    dayMap[e.date] = (dayMap[e.date] || 0) + e.amount;
+    dayMap[e.date] = Finance.currency(dayMap[e.date] || 0).add(e.amount).value;
   });
   const dayLabels = Object.keys(dayMap).sort();
   const dayValues = dayLabels.map((d) => dayMap[d]);
@@ -800,13 +818,29 @@ function getActualPay(monthKey) {
 // ── Income calculator ─────────────────────────
 const INCOME_KEY = "incomeSettings";
 
-function saveIncome(rate, hours, period) {
-  localStorage.setItem(INCOME_KEY, JSON.stringify({ rate, hours, period }));
+function readIncomeSettings() {
+  try { return JSON.parse(localStorage.getItem(INCOME_KEY)) || {}; } catch { return {}; }
 }
 
+function saveIncome(rate, hours, period) {
+  const prev = readIncomeSettings();
+  localStorage.setItem(INCOME_KEY, JSON.stringify({ ...prev, rate, hours, period }));
+}
+
+/** Pay calculator settings, or null if the calculator hasn't been filled in. */
 function loadIncome() {
-  const stored = localStorage.getItem(INCOME_KEY);
-  return stored ? JSON.parse(stored) : null;
+  const s = readIncomeSettings();
+  return s.rate > 0 && s.hours > 0 ? s : null;
+}
+
+// ── Family profile (kept inside incomeSettings so it syncs with the pay settings) ──
+const DEFAULT_FAMILY = { status: "single", partnerWorking: false, partnerPay: null, partnerPeriod: "fortnightly", partnerPct: 0, kids: [] };
+function loadFamily() {
+  return { ...DEFAULT_FAMILY, ...(readIncomeSettings().family || {}) };
+}
+function saveFamily(family) {
+  const prev = readIncomeSettings();
+  localStorage.setItem(INCOME_KEY, JSON.stringify({ ...prev, family }));
 }
 
 incomeForm.addEventListener("submit", (e) => {
@@ -832,7 +866,7 @@ incomeForm.addEventListener("submit", (e) => {
   }
 });
 
-/** Recalculate and render the pay summary + savings projection using saved income & current expenses */
+/** Recalculate and render the pay summary + monthly breakdown (maths lives in finance.js). */
 function refreshPaySummary() {
   const income = loadIncome();
   const allExpenses = load().filter((e) => e.category !== "Savings");
@@ -846,243 +880,133 @@ function refreshPaySummary() {
   }
 
   const { rate, hours, period } = income;
-  const now   = new Date();
-  const daily = rate * hours;
-  const days  = period === "fortnightly" ? 10 : 5;
-  const expectedGross = daily * days;
-  const expectedDeduction = expectedGross * 0.08;
-  const expectedTakeHome  = expectedGross - expectedDeduction;
-
-  // Check for a per-month actual pay override for the current month
+  const pay = Finance.payPeriod(income);
   const curMonthKey = thisMonthStr();
   const actualPay = getActualPay(curMonthKey);
 
-  // Use actual pay for balance/savings if provided, otherwise expected
-  const effectivePay = (actualPay != null && actualPay > 0) ? actualPay : expectedTakeHome;
+  // ── One pay period ──
+  payDaily.textContent     = fmt(pay.daily);
+  payPeriodLbl.textContent = period === "fortnightly" ? "Gross pay (fortnightly)" : "Gross pay (weekly)";
+  payTotalEl.textContent   = fmt(pay.gross);
+  payDeduction.textContent = "-" + fmt(pay.fnpf) + " · 8%";
+  payTakeHome.textContent  = fmt(pay.net);
 
-  const monthlyIncome = period === "fortnightly"
-    ? effectivePay * (52 / 12 / 2)
-    : effectivePay * (52 / 12);
-
-  const totalExpenses = allExpenses.reduce((s, e) => s + e.amount, 0);
-  const totalSaved    = allSavings.reduce((s, e) => s + e.amount, 0);
-
-  const curMonthPx = thisMonthStr();
-  const curMonthExpenses = allExpenses
-    .filter((e) => e.date.startsWith(curMonthPx))
-    .reduce((s, e) => s + e.amount, 0);
-
-  const balance = effectivePay - totalExpenses - totalSaved;
-
-  // ── Populate Pay Summary ──
-  payDaily.textContent     = fmt(daily);
-  payPeriodLbl.textContent = period === "fortnightly" ? "Gross Pay (Fortnightly)" : "Gross Pay (Weekly)";
-  payTotalEl.textContent   = fmt(expectedGross);
-  payDeduction.textContent = fmt(expectedDeduction);
-  payTakeHome.textContent  = fmt(expectedTakeHome);
-
-  // ── Actual pay comparison ──
+  // ── Actual pay received vs expected ──
   if (actualPay != null && actualPay > 0) {
-    const diff = actualPay - expectedTakeHome;
-    const expectedHrs = hours * days;
-    // Actual pay already has 8% deducted, so divide by raw rate to get actual hours
-    const actualHrs = actualPay / rate;
-    // Expected take-home hours (what expectedTakeHome buys at raw rate)
-    const expectedTHHrs = expectedTakeHome / rate;
-    const hrsDiff = actualHrs - expectedTHHrs;
-
+    const chk = Finance.hoursCheck(income, actualPay);
     payActualEl.textContent = fmt(actualPay);
+    payDiffEl.textContent = (chk.diff >= 0 ? "+" : "") + fmt(chk.diff);
+    payDiffEl.className = "money font-semibold text-base " + (chk.diff >= 0 ? "text-emerald-400" : "text-rose-400");
 
-    payDiffEl.textContent = (diff >= 0 ? "+" : "") + fmt(diff);
-    payDiffEl.className = diff >= 0
-      ? "font-semibold text-emerald-400 text-base"
-      : "font-semibold text-rose-400 text-base";
-
-    expectedHrsEl.textContent = expectedTHHrs.toFixed(1) + " hrs";
-    actualHrsEl.textContent   = actualHrs.toFixed(1) + " hrs";
-
-    if (Math.abs(hrsDiff) < 0.05) {
+    expectedHrsEl.textContent = chk.expectedHours.toFixed(1) + " hrs";
+    actualHrsEl.textContent   = chk.actualHours.toFixed(1) + " hrs";
+    if (Math.abs(chk.hoursDiff) < 0.05) {
       hoursLabelEl.textContent = "Status";
-      hoursDiffEl.textContent  = "On Target ✓";
+      hoursDiffEl.textContent  = "On target ✓";
       hoursDiffEl.className    = "font-semibold text-emerald-400 text-base";
-    } else if (hrsDiff > 0) {
-      hoursLabelEl.textContent = "Overtime";
-      hoursDiffEl.textContent  = "+" + hrsDiff.toFixed(1) + " hrs";
+    } else if (chk.hoursDiff > 0) {
+      hoursLabelEl.textContent = "Extra hours";
+      hoursDiffEl.textContent  = "+" + chk.hoursDiff.toFixed(1) + " hrs";
       hoursDiffEl.className    = "font-semibold text-emerald-400 text-base";
     } else {
-      hoursLabelEl.textContent = "Missing Hours";
-      hoursDiffEl.textContent  = hrsDiff.toFixed(1) + " hrs";
+      hoursLabelEl.textContent = "Missing hours";
+      hoursDiffEl.textContent  = chk.hoursDiff.toFixed(1) + " hrs";
       hoursDiffEl.className    = "font-semibold text-rose-400 text-base";
     }
-
     actualPaySec.classList.remove("hidden");
   } else {
     actualPaySec.classList.add("hidden");
   }
 
-  payExpenses.textContent  = fmt(totalExpenses);
-  // Show savings in pay summary
-  const paySavingsEl = document.getElementById("paySavings");
-  if (paySavingsEl) paySavingsEl.textContent = fmt(totalSaved);
-  payBalance.textContent   = fmt(balance);
-  payBalance.className     = balance >= 0
-    ? "font-semibold text-emerald-400 text-base"
-    : "font-semibold text-rose-400 text-base";
+  // ── This month: money in (recorded, or estimated from pay) minus spending and savings ──
+  const breakdown = Finance.monthlyBreakdown({
+    settings: income,
+    family: loadFamily(),
+    incomeEntries: loadIncomeEntries(),
+    expenses: allExpenses,
+    actualPayMap: loadActualPayMap(),
+  });
+  const cur = breakdown.rows[0];
+  const savedThisMonth = Finance.sum(allSavings.filter((e) => (e.date || "").startsWith(curMonthKey)));
+  const balance = Finance.currency(cur.leftOver).subtract(savedThisMonth).value;
+  const home = breakdown.household;
+  const pctOf = (v) => { const p = Finance.pct(v, cur.totalIncome); return p == null ? "" : ` · ${p}%`; };
+
+  document.getElementById("payMonthIncome").textContent = fmt(Finance.sum([cur.netPay, cur.otherIncome]));
+  document.getElementById("payMonthIncomeNote").textContent =
+    cur.payFrom === "recorded" ? "recorded" : cur.payFrom === "typed" ? "from net pay typed" : "estimated";
+  document.getElementById("payPartnerRow").classList.toggle("hidden", !home.partnerWorking);
+  document.getElementById("payPartner").textContent = fmt(cur.partnerPay);
+  document.getElementById("payHousehold").textContent = fmt(cur.totalIncome);
+  document.getElementById("payHouseholdLabel").textContent = home.people > 1 ? `Household income (${home.people} people)` : "Total income";
+  payExpenses.textContent = "-" + fmt(cur.totalExp) + pctOf(cur.totalExp);
+  document.getElementById("paySavings").textContent = "-" + fmt(savedThisMonth) + pctOf(savedThisMonth);
+  document.getElementById("payFamilyRows").innerHTML = cur.allocations.map((a) => `
+    <div class="flex justify-between">
+      <span class="text-slate-300">Set aside for ${escHtml(a.who)} <span class="text-slate-500">${a.pct}% of your income</span></span>
+      <span class="money font-semibold text-violet-400">-${fmt(a.amount)}</span>
+    </div>`).join("");
+  payBalance.textContent  = fmt(balance) + pctOf(balance);
+  payBalance.className    = "money font-semibold text-base " + (balance >= 0 ? "text-emerald-400" : "text-rose-400");
+  const perRow = document.getElementById("payPerPersonRow");
+  perRow.classList.toggle("hidden", home.people < 2);
+  document.getElementById("payPerPersonLabel").textContent = `Left per person (÷ ${home.people})`;
+  document.getElementById("payPerPerson").textContent = fmt(Finance.perPerson(balance, home.people));
 
   paySummary.classList.remove("hidden");
-  renderSavingsProjection(curMonthExpenses, allExpenses);
+  renderSavingsProjection(breakdown);
 }
 
-// ── Savings projection ────────────────────────
-const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+// ── Monthly breakdown table ───────────────────
+const MONTH_NAMES = Finance.MONTHS;
 
-function renderSavingsProjection(curMonthExpenses, allExpenses) {
-  // allExpenses already has Savings filtered out from refreshPaySummary
-  const now       = new Date();
-  const curMonth  = now.getMonth();
-  const curYear   = now.getFullYear();
-  const income    = loadIncome();
-  if (!income) return;
-
-  const { rate, hours, period } = income;
-  const dailyPay   = rate * hours;
-  const periodDays = period === "fortnightly" ? 10 : 5;
-  const expectedGross = dailyPay * periodDays;
-  const expectedDed   = expectedGross * 0.08;
-  const expectedNet   = expectedGross - expectedDed;
-  const monthlyConvert = period === "fortnightly" ? (52 / 12 / 2) : (52 / 12);
-
-  // Expected monthly values (default for months with no override)
-  const expMonthlyGross = expectedGross * monthlyConvert;
-  const expMonthlyDed   = expMonthlyGross * 0.08;
-  const expMonthlyNet   = expMonthlyGross - expMonthlyDed;
-
-  // Load per-month actual pay overrides
-  const actualPayMap = loadActualPayMap();
-
-  // Build a map of monthly expenses by category
-  const monthCatMap = {};  // { "2026-02": { Food: 120, Transport: 50 } }
-  const allCats = new Set();
-  allExpenses.forEach((e) => {
-    const key = e.date.slice(0, 7);
-    if (!monthCatMap[key]) monthCatMap[key] = {};
-    monthCatMap[key][e.category] = (monthCatMap[key][e.category] || 0) + e.amount;
-    allCats.add(e.category);
-  });
-  const catList = [...allCats].sort();
-
-  // Monthly total expense map
-  const monthExpMap = {};
-  allExpenses.forEach((e) => {
-    const key = e.date.slice(0, 7);
-    monthExpMap[key] = (monthExpMap[key] || 0) + e.amount;
-  });
-
-  // Average expense per category for future projection
-  const recordedKeys = Object.keys(monthExpMap);
-  const avgCatExp = {};
-  catList.forEach((cat) => {
-    let total = 0;
-    recordedKeys.forEach((k) => {
-      total += (monthCatMap[k] && monthCatMap[k][cat]) || 0;
-    });
-    avgCatExp[cat] = recordedKeys.length ? total / recordedKeys.length : 0;
-  });
-  const avgTotalExp = recordedKeys.length
-    ? recordedKeys.reduce((s, k) => s + monthExpMap[k], 0) / recordedKeys.length
-    : curMonthExpenses;
-
-  // Build table header
+function renderSavingsProjection({ catList, rows, household }) {
+  const showPartner = household.partnerWorking;
+  const showAside = household.shares.length > 0;
+  const pctTag = (p) => (p == null ? "" : ` <span class="text-xs opacity-70">${p}%</span>`);
   const savingsHead = document.getElementById("savingsHead");
   savingsHead.innerHTML = `
     <tr>
-      <th class="text-left px-3 py-2 sticky left-0 bg-slate-800/90 z-10">Month</th>
-      <th class="text-right px-3 py-2 text-violet-300">Net Pay</th>
-      <th class="text-right px-3 py-2 text-emerald-300">Gross Pay</th>
-      <th class="text-right px-3 py-2 text-rose-300">FNPF 8%</th>
-      <th class="text-right px-3 py-2 text-emerald-300">Net Income</th>
-      ${catList.map((c) => `<th class="text-right px-3 py-2 text-amber-300">${escHtml(c)}</th>`).join("")}
-      <th class="text-right px-3 py-2 text-rose-300">Total Exp.</th>
-      <th class="text-right px-3 py-2 text-sky-300">Saved</th>
-      <th class="text-right px-3 py-2 text-sky-300">Cumulative</th>
+      <th class="text-left px-3 py-2 sticky left-0 bg-slate-800 z-10">Month</th>
+      <th class="text-right px-3 py-2" title="Type the net pay you got each pay period that month">Net pay / period</th>
+      <th class="text-right px-3 py-2">Gross pay</th>
+      <th class="text-right px-3 py-2">FNPF 8%</th>
+      <th class="text-right px-3 py-2">Net pay</th>
+      <th class="text-right px-3 py-2">Other income</th>
+      ${showPartner ? '<th class="text-right px-3 py-2">Partner pay</th>' : ""}
+      <th class="text-right px-3 py-2">Total in</th>
+      ${catList.map((c) => `<th class="text-right px-3 py-2">${escHtml(c)}</th>`).join("")}
+      <th class="text-right px-3 py-2">Total spent</th>
+      ${showAside ? '<th class="text-right px-3 py-2">Family set aside</th>' : ""}
+      <th class="text-right px-3 py-2">Left over</th>
+      <th class="text-right px-3 py-2">Running total</th>
     </tr>`;
 
-  // Build rows
-  const labels = [];
-  const savedArr = [];
-  const cumulArr = [];
-  let cumulative = 0;
-  let rowsHtml = "";
-
-  for (let m = curMonth; m <= 11; m++) {
-    const key = `${curYear}-${String(m + 1).padStart(2, "0")}`;
-    const isCurrent = m === curMonth;
-    const hasData   = monthExpMap[key] != null;
-
-    // Compute this month's income (check for actual pay override)
-    const mActual = actualPayMap[key];
-    let monthlyGrossDisplay, monthlyDedDisplay, monthlyNetDisplay;
-    if (mActual != null && mActual > 0) {
-      // Actual pay is net (after 8%), convert to period then to monthly
-      monthlyNetDisplay   = mActual * monthlyConvert;
-      monthlyGrossDisplay = monthlyNetDisplay / 0.92;
-      monthlyDedDisplay   = monthlyGrossDisplay * 0.08;
-    } else {
-      monthlyGrossDisplay = expMonthlyGross;
-      monthlyDedDisplay   = expMonthlyDed;
-      monthlyNetDisplay   = expMonthlyNet;
-    }
-
-    // Per-category expenses
-    const catCells = catList.map((cat) => {
-      let val;
-      if (isCurrent || hasData) {
-        val = (monthCatMap[key] && monthCatMap[key][cat]) || 0;
-      } else {
-        val = avgCatExp[cat];
-      }
-      return { cat, val };
-    });
-
-    const totalExp = isCurrent
-      ? curMonthExpenses
-      : (hasData ? monthExpMap[key] : avgTotalExp);
-    const saved = monthlyNetDisplay - totalExp;
-    cumulative += saved;
-
-    labels.push(MONTH_NAMES[m]);
-    savedArr.push(Math.round(saved * 100) / 100);
-    cumulArr.push(Math.round(cumulative * 100) / 100);
-
-    const isProjected = !isCurrent && !hasData;
-
-    rowsHtml += `
-    <tr class="border-t border-slate-700 ${isProjected ? 'text-slate-400 italic' : ''}">
-      <td class="px-3 py-2 font-medium sticky left-0 bg-slate-900/90 z-10">
-        ${MONTH_NAMES[m]} ${curYear}
-        ${isProjected ? '<span class="text-xs text-slate-500 not-italic ml-1">(est.)</span>' : ''}
+  savingsBody.innerHTML = rows.map((r) => `
+    <tr class="border-t border-slate-700 ${r.estimated ? "text-slate-400" : ""}">
+      <td class="px-3 py-2 font-medium sticky left-0 bg-slate-900 z-10 whitespace-nowrap">
+        ${r.label}${r.estimated ? ' <span class="text-xs text-slate-500 ml-1">est.</span>' : ""}
       </td>
       <td class="px-3 py-2 text-right">
-        <input type="number" step="0.01" min="0" data-month="${key}"
-          class="actual-pay-input w-20 text-right rounded bg-slate-800 border border-slate-600 px-1 py-0.5 text-xs text-violet-300"
-          placeholder="—" value="${mActual != null ? mActual : ''}" />
+        <input type="number" step="0.01" min="0" data-month="${r.key}"
+          class="actual-pay-input field !w-24 !py-1 !px-2 text-right money text-xs"
+          placeholder="—" value="${r.payOverride != null ? r.payOverride : ""}"
+          aria-label="Net pay per period, ${r.label}" ${r.payFrom === "recorded" ? 'title="Wages recorded under Income are used for this month"' : ""} />
       </td>
-      <td class="px-3 py-2 text-right text-emerald-300">${fmt(monthlyGrossDisplay)}</td>
-      <td class="px-3 py-2 text-right text-rose-300">-${fmt(monthlyDedDisplay)}</td>
-      <td class="px-3 py-2 text-right font-semibold text-emerald-400">${fmt(monthlyNetDisplay)}</td>
-      ${catCells.map((c) =>
-        `<td class="px-3 py-2 text-right ${c.val > 0 ? 'text-amber-300' : 'text-slate-600'}">${c.val > 0 ? '-' + fmt(c.val) : '—'}</td>`
-      ).join("")}
-      <td class="px-3 py-2 text-right font-semibold text-rose-400">-${fmt(totalExp)}</td>
-      <td class="px-3 py-2 text-right font-semibold ${saved >= 0 ? 'text-sky-400' : 'text-rose-400'}">${fmt(saved)}</td>
-      <td class="px-3 py-2 text-right font-bold ${cumulative >= 0 ? 'text-sky-300' : 'text-rose-400'}">${fmt(cumulative)}</td>
-    </tr>`;
-  }
-
-  savingsBody.innerHTML = rowsHtml;
+      <td class="px-3 py-2 text-right money">${fmt(r.gross)}</td>
+      <td class="px-3 py-2 text-right money text-rose-400">-${fmt(r.fnpf)}</td>
+      <td class="px-3 py-2 text-right money font-semibold text-emerald-400">${fmt(r.netPay)}${r.payFrom === "recorded" ? ' <span class="text-xs text-slate-500">rec.</span>' : ""}</td>
+      <td class="px-3 py-2 text-right money">${r.otherIncome ? fmt(r.otherIncome) : "—"}</td>
+      ${showPartner ? `<td class="px-3 py-2 text-right money">${fmt(r.partnerPay)}</td>` : ""}
+      <td class="px-3 py-2 text-right money font-semibold">${fmt(r.totalIncome)}</td>
+      ${catList.map((c) => `<td class="px-3 py-2 text-right money ${r.cats[c] > 0 ? "" : "text-slate-500"}">${r.cats[c] > 0 ? "-" + fmt(r.cats[c]) + pctTag(Finance.pct(r.cats[c], r.totalIncome)) : "—"}</td>`).join("")}
+      <td class="px-3 py-2 text-right money font-semibold text-rose-400">-${fmt(r.totalExp)}${pctTag(r.spentPct)}</td>
+      ${showAside ? `<td class="px-3 py-2 text-right money text-violet-400" title="${escHtml(r.allocations.map((a) => `${a.who} ${a.pct}%: ${fmt(a.amount)}`).join(", "))}">-${fmt(r.setAside)}</td>` : ""}
+      <td class="px-3 py-2 text-right money font-semibold ${r.leftOver >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmt(r.leftOver)}${pctTag(r.leftPct)}</td>
+      <td class="px-3 py-2 text-right money font-bold ${r.cumulative >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmt(r.cumulative)}</td>
+    </tr>`).join("");
   savingsProj.classList.remove("hidden");
 
-  // Render Savings Growth chart from the actual savings table data
   renderSavingsChart();
 }
 
@@ -1099,7 +1023,7 @@ function renderSavingsChart() {
   const monthMap = {};
   entries.forEach((e) => {
     const key = e.date.slice(0, 7); // "2026-02"
-    monthMap[key] = (monthMap[key] || 0) + e.amount;
+    monthMap[key] = Finance.currency(monthMap[key] || 0).add(e.amount).value;
   });
 
   const sortedKeys = Object.keys(monthMap).sort();
@@ -1334,9 +1258,9 @@ document.getElementById("exportPDF").addEventListener("click", () => {
     pdf.setFontSize(9); pdf.setFont("helvetica", "normal"); rr([148, 163, 184]);
     pdf.text("Generated " + new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" }), mx, 20);
     const allExp = load().filter((e) => e.category !== "Savings");
-    const gTotal = allExp.reduce((s, e) => s + e.amount, 0);
+    const gTotal = allExp.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
     const allSav = loadSavings();
-    const sTotal = allSav.reduce((s, e) => s + e.amount, 0);
+    const sTotal = allSav.reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
     pdf.setFontSize(11); rr(white); pdf.setFont("helvetica", "bold");
     pdf.text("Total Expenses: " + $(gTotal), pageW - mx, 13, { align: "right" });
     pdf.setFontSize(9); rr(green);
@@ -1410,7 +1334,7 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       const rows = loadAccount(key)
         .sort((a, b) => (b.date > a.date ? 1 : -1))
         .map((e) => [e.date, e.description, $(e.amount)]);
-      const total = loadAccount(key).reduce((s, e) => s + e.amount, 0);
+      const total = loadAccount(key).reduce((s, e) => Finance.currency(s).add(e.amount).value, 0);
       if (rows.length) {
         sectionTitle(label + "  —  Balance: " + $(total));
         pdf.autoTable({
@@ -1435,30 +1359,35 @@ document.getElementById("exportPDF").addEventListener("click", () => {
     const income = loadIncome();
     if (income && allExp.length) {
       sectionTitle("Pay Summary");
-      const { rate, hours, period } = income;
-      const daily = rate * hours;
-      const days  = period === "fortnightly" ? 10 : 5;
-      const gross = daily * days;
-      const ded   = gross * 0.08;
-      const net   = gross - ded;
+      const { period } = income;
+      const pay = Finance.payPeriod(income);
       const curKey = thisMonthStr();
       const actual = getActualPay(curKey);
-      const effective = (actual != null && actual > 0) ? actual : net;
-      const balance   = effective - gTotal - sTotal;
+      const bd = Finance.monthlyBreakdown({
+        settings: income, family: loadFamily(), incomeEntries: loadIncomeEntries(),
+        expenses: allExp, actualPayMap: loadActualPayMap(),
+      });
+      const cm = bd.rows[0];
+      const savedCm = Finance.sum(allSav.filter((e) => (e.date || "").startsWith(curKey)));
+      const balance = Finance.currency(cm.leftOver).subtract(savedCm).value;
+      const pc = (v) => { const p = Finance.pct(v, cm.totalIncome); return p == null ? "" : ` (${p}%)`; };
 
       const payRows = [
-        ["Daily Pay",          $(daily)],
-        ["Gross Pay (" + (period === "fortnightly" ? "Fortnightly" : "Weekly") + ")", $(gross)],
-        ["FNPF 8%",            "-" + $(ded)],
-        ["Net Pay (Expected)", $(net)],
+        ["Daily Pay",          $(pay.daily)],
+        ["Gross Pay (" + (period === "fortnightly" ? "Fortnightly" : "Weekly") + ")", $(pay.gross)],
+        ["FNPF 8%",            "-" + $(pay.fnpf)],
+        ["Net Pay (Expected)", $(pay.net)],
       ];
       if (actual != null && actual > 0) {
+        const diff = Finance.currency(actual).subtract(pay.net).value;
         payRows.push(["Net Pay Received", $(actual)]);
-        payRows.push(["Difference", (actual - net >= 0 ? "+" : "") + $(actual - net)]);
+        payRows.push(["Difference", (diff >= 0 ? "+" : "") + $(diff)]);
       }
-      payRows.push(["Total Expenses", "-" + $(gTotal)]);
-      payRows.push(["Total Savings", "-" + $(sTotal)]);
-      payRows.push(["Balance Remaining", $(balance)]);
+      payRows.push(["Income This Month", $(cm.totalIncome)]);
+      payRows.push(["Spent This Month", "-" + $(cm.totalExp) + pc(cm.totalExp)]);
+      cm.allocations.forEach((al) => payRows.push(["Set aside: " + al.who + " (" + al.pct + "%)", "-" + $(al.amount)]));
+      payRows.push(["Saved This Month", "-" + $(savedCm) + pc(savedCm)]);
+      payRows.push(["Left This Month", $(balance) + pc(balance)]);
 
       pdf.autoTable({
         startY: y,
@@ -1474,11 +1403,11 @@ document.getElementById("exportPDF").addEventListener("click", () => {
         didDrawCell: (data) => {
           if (data.column.index === 1 && data.section === "body") {
             const label = payRows[data.row.index][0];
-            if (label.includes("FNPF") || label.includes("Expenses") || label === "Total Savings")
+            if (label.includes("FNPF") || label.startsWith("Spent") || label.startsWith("Saved") || label.startsWith("Set aside"))
               data.cell.styles.textColor = red;
-            else if (label.includes("Net Pay") || label === "Daily Pay")
+            else if (label.includes("Net Pay") || label === "Daily Pay" || label.startsWith("Income"))
               data.cell.styles.textColor = green;
-            else if (label === "Balance Remaining")
+            else if (label === "Left This Month")
               data.cell.styles.textColor = balance >= 0 ? green : red;
           }
         },
@@ -1490,30 +1419,6 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       // ══════════════════════════════════════════
       sectionTitle("Monthly Breakdown (till Dec)");
 
-      const now = new Date();
-      const curMonth = now.getMonth();
-      const curYear  = now.getFullYear();
-      const dailyPay = rate * hours;
-      const periodDays = period === "fortnightly" ? 10 : 5;
-      const eGross = dailyPay * periodDays;
-      const monthlyConvert = period === "fortnightly" ? (52 / 12 / 2) : (52 / 12);
-      const expMG = eGross * monthlyConvert;
-      const expMD = expMG * 0.08;
-      const expMN = expMG - expMD;
-      const actualPayMap = loadActualPayMap();
-
-      // Build expense data
-      const monthCatMap = {}; const allCats = new Set();
-      allExp.forEach((e) => { const k = e.date.slice(0, 7); if (!monthCatMap[k]) monthCatMap[k] = {}; monthCatMap[k][e.category] = (monthCatMap[k][e.category] || 0) + e.amount; allCats.add(e.category); });
-      const catList = [...allCats].sort();
-      const monthExpMap = {};
-      allExp.forEach((e) => { const k = e.date.slice(0, 7); monthExpMap[k] = (monthExpMap[k] || 0) + e.amount; });
-      const recKeys = Object.keys(monthExpMap);
-      const avgCE = {};
-      catList.forEach((cat) => { let t = 0; recKeys.forEach((k) => { t += (monthCatMap[k] && monthCatMap[k][cat]) || 0; }); avgCE[cat] = recKeys.length ? t / recKeys.length : 0; });
-      const avgTE = recKeys.length ? recKeys.reduce((s, k) => s + monthExpMap[k], 0) / recKeys.length : gTotal;
-      const cmExp = allExp.filter((e) => e.date.startsWith(curKey)).reduce((s, e) => s + e.amount, 0);
-
       // Switch to landscape for the wide breakdown table
       pdf.addPage("a4", "landscape");
       const lPageW = pdf.internal.pageSize.getWidth();
@@ -1524,31 +1429,23 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       pdf.text("Monthly Breakdown (till Dec)", mx + 3, y + 5.5);
       y += 12;
 
-      const breakHead = ["Month", "Net Pay", "Gross Pay", "FNPF 8%", "Net Income", ...catList, "Total Exp.", "Saved", "Cumulative"];
-      const breakRows = [];
-      let cumul = 0;
-      for (let m = curMonth; m <= 11; m++) {
-        const mKey = `${curYear}-${String(m + 1).padStart(2, "0")}`;
-        const isCur = m === curMonth; const hasD = monthExpMap[mKey] != null;
-        const mAct = actualPayMap[mKey];
-        let mG, mD, mN;
-        if (mAct != null && mAct > 0) { mN = mAct * monthlyConvert; mG = mN / 0.92; mD = mG * 0.08; }
-        else { mG = expMG; mD = expMD; mN = expMN; }
-        const tExp = isCur ? cmExp : (hasD ? monthExpMap[mKey] : avgTE);
-        const saved = mN - tExp; cumul += saved;
-        const catVals = catList.map((cat) => {
-          const v = (isCur || hasD) ? ((monthCatMap[mKey] && monthCatMap[mKey][cat]) || 0) : avgCE[cat];
-          return v > 0 ? "-" + $(v) : "—";
-        });
-        const isPrj = !isCur && !hasD;
-        breakRows.push([
-          MONTH_NAMES[m] + " " + curYear + (isPrj ? " (est.)" : ""),
-          mAct != null ? $(mAct) : "—",
-          $(mG), "-" + $(mD), $(mN),
-          ...catVals,
-          "-" + $(tExp), $(saved), $(cumul),
-        ]);
-      }
+      const catList = bd.catList;
+      const fam = bd.household;
+      const breakHead = ["Month", "Net Pay / Period", "Gross Pay", "FNPF 8%", "Net Pay", "Other Income",
+        ...(fam.partnerWorking ? ["Partner Pay"] : []), "Total In", ...catList, "Total Exp.",
+        ...(fam.shares.length ? ["Family Set Aside"] : []), "Left Over", "Cumulative"];
+      const breakRows = bd.rows.map((r) => [
+        r.label + (r.estimated ? " (est.)" : ""),
+        r.payOverride != null ? $(r.payOverride) : "—",
+        $(r.gross), "-" + $(r.fnpf), $(r.netPay), r.otherIncome ? $(r.otherIncome) : "—",
+        ...(fam.partnerWorking ? [$(r.partnerPay)] : []),
+        $(r.totalIncome),
+        ...catList.map((c) => (r.cats[c] > 0 ? "-" + $(r.cats[c]) : "—")),
+        "-" + $(r.totalExp) + (r.spentPct != null ? " (" + r.spentPct + "%)" : ""),
+        ...(fam.shares.length ? ["-" + $(r.setAside)] : []),
+        $(r.leftOver) + (r.leftPct != null ? " (" + r.leftPct + "%)" : ""),
+        $(r.cumulative),
+      ]);
 
       pdf.autoTable({
         startY: y,
@@ -1568,10 +1465,10 @@ document.getElementById("exportPDF").addEventListener("click", () => {
           if (data.section !== "body" || data.column.index === 0) return;
           const ci = data.column.index;
           const hdr = breakHead[ci];
-          if (hdr === "Gross Pay" || hdr === "Net Income") data.cell.styles.textColor = green;
+          if (hdr === "Gross Pay" || hdr === "Net Pay" || hdr === "Total In") data.cell.styles.textColor = green;
           else if (hdr === "FNPF 8%" || hdr === "Total Exp.") data.cell.styles.textColor = red;
-          else if (hdr === "Net Pay") data.cell.styles.textColor = violet;
-          else if (hdr === "Saved" || hdr === "Cumulative") {
+          else if (hdr === "Net Pay / Period" || hdr === "Family Set Aside") data.cell.styles.textColor = violet;
+          else if (hdr === "Left Over" || hdr === "Cumulative") {
             const raw = parseFloat(data.cell.text[0].replace(/[^\d.-]/g, ""));
             data.cell.styles.textColor = raw >= 0 ? brand : red;
           }
