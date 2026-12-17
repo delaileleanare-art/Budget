@@ -222,18 +222,18 @@ function renderCategories() {
   categoryList.innerHTML = (showIncome ? incomeCats : cats)
     .map(
       (c) => `
-    <li class="flex items-center justify-between gap-2 rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5">
+    <li class="flex items-center justify-between gap-2 rounded-xl bg-slate-800 border border-slate-700 px-3 py-2">
       <span class="flex-1 truncate">${escHtml(c)}</span>
       ${showIncome ? "" : `
       <label class="flex items-center gap-1 text-xs text-slate-400">
         <span class="hidden sm:inline">Budget</span>
         <input type="number" min="0" step="1" inputmode="decimal" placeholder="—"
           data-cat="${escHtml(c)}" value="${budgets[c] ?? ""}"
-          class="cat-budget w-24 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-right text-slate-100" />
+          class="cat-budget field !w-24 !py-1 !px-2 text-right money" />
       </label>`}
-      <button data-cat="${escHtml(c)}"
-        class="remove-cat text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-2 py-0.5 rounded-lg">
-        Remove
+      <button data-cat="${escHtml(c)}" aria-label="Remove ${escHtml(c)}"
+        class="remove-cat iconbtn !w-8 !h-8 !bg-transparent !border-transparent hover:!bg-rose-500/10 text-slate-400 hover:text-rose-400">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </li>`
     )
@@ -270,36 +270,30 @@ function render() {
   // Totals
   const gSum = all.reduce((s, e) => s + e.amount, 0);
   const fSum = filtered.reduce((s, e) => s + e.amount, 0);
-  globalTotal.textContent = fmt(gSum);
-  filterTotal.textContent = fmt(fSum);
+  Motion.money(globalTotal, gSum, fmt);
+  Motion.money(filterTotal, fSum, fmt);
 
   // Table rows
   if (filtered.length === 0) {
-    expenseBody.innerHTML = `
-      <tr>
-        <td colspan="5" class="px-4 py-6 text-center text-slate-400">
-          No expenses match your current filter.
-        </td>
-      </tr>`;
+    expenseBody.innerHTML = emptyRow(5, all.length
+      ? "No expenses match your current filter."
+      : "No expenses yet. Add your first one above.");
   } else {
     expenseBody.innerHTML = filtered
       .sort((a, b) => (b.date > a.date ? 1 : -1))
       .map(
         (e) => `
-      <tr class="border-t border-slate-800 hover:bg-slate-800/30">
-        <td class="px-4 py-2">${e.date}</td>
-        <td class="px-4 py-2">${escHtml(e.description)}</td>
-        <td class="px-4 py-2 hidden sm:table-cell">${escHtml(e.category)}</td>
-        <td class="px-4 py-2 text-right">${fmt(e.amount)}</td>
-        <td class="px-4 py-2 text-right">
-          <button data-id="${e.id}"
-            class="del-btn text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-3 py-1 rounded-lg">
-            Delete
-          </button>
-        </td>
+      <tr class="border-t border-slate-800" data-row-id="${e.id}">
+        <td class="px-4 py-2.5 whitespace-nowrap text-slate-400 hidden sm:table-cell">${fmtDate(e.date)}</td>
+        <td class="px-4 py-2.5">${escHtml(e.description)}
+          <span class="sm:hidden block text-xs text-slate-400">${escHtml(e.category)} · ${fmtDate(e.date)}</span></td>
+        <td class="px-4 py-2.5 hidden sm:table-cell"><span class="chip">${escHtml(e.category)}</span></td>
+        <td class="px-4 py-2.5 text-right money font-semibold whitespace-nowrap">${fmt(e.amount)}</td>
+        <td class="px-2 py-2.5 text-right">${delBtn("del-btn", "data-id", e.id)}</td>
       </tr>`
       )
       .join("");
+    Motion.revealNew(expenseBody);
   }
 
   renderCharts(filtered);
@@ -308,6 +302,66 @@ function render() {
   renderSavings();
   renderAllAccounts();
   refreshPaySummary();
+}
+
+/** Short local date, e.g. "Tue 17 Dec". */
+function fmtDate(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString("en-FJ", { weekday: "short", day: "numeric", month: "short" });
+}
+
+/** Empty-state table row. */
+function emptyRow(cols, text) {
+  return `<tr><td colspan="${cols}" class="px-4 py-8 text-center text-sm text-slate-400">${escHtml(text)}</td></tr>`;
+}
+
+/** Round icon delete button for list rows. */
+function delBtn(cls, attr, id) {
+  return `<button ${attr}="${id}" aria-label="Delete"
+    class="${cls} iconbtn !w-8 !h-8 !bg-transparent !border-transparent hover:!bg-rose-500/10 text-slate-400 hover:text-rose-400">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+  </button>`;
+}
+
+/**
+ * Delete an entry with a slide-out, then offer Undo.
+ * loadFn/saveFn read and write the list the entry lives in.
+ */
+function deleteWithUndo(btn, id, loadFn, saveFn, label) {
+  const row = btn.closest("tr");
+  Motion.leave(row, () => {
+    const list = loadFn();
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx < 0) return render();
+    const [removed] = list.splice(idx, 1);
+    saveFn(list);
+    render();
+    Motion.toast(`${label} deleted`, {
+      action: "Undo",
+      onAction: () => {
+        const again = loadFn();
+        again.push(removed);
+        saveFn(again);
+        Motion.markNew(removed.id);
+        render();
+      },
+    });
+  });
+}
+
+/** After a successful add: highlight the new row, tick the button, show a toast. */
+function afterAdd(form, entry, label, loadFn, saveFn) {
+  Motion.markNew(entry.id);
+  Motion.success(form);
+  Motion.toast(`${label} added · ${fmt(entry.amount)}`, {
+    action: "Undo",
+    onAction: () => {
+      saveFn(loadFn().filter((x) => x.id !== entry.id));
+      render();
+    },
+  });
 }
 
 function escHtml(s) {
@@ -324,15 +378,19 @@ addForm.addEventListener("submit", (e) => {
   const date   = addDate.value;
   const cat    = addCategory.value;
 
-  if (!desc || !amount || !date) return alert("Please fill in all fields.");
+  if (!desc || !(amount > 0) || !date)
+    return Motion.invalid(addForm, [!(amount > 0) && addAmount, !desc && addDesc, !date && addDate]);
 
+  const entry = { id: genId(), description: desc, amount, date, category: cat };
   const expenses = load();
-  expenses.push({ id: genId(), description: desc, amount, date, category: cat });
+  expenses.push(entry);
   save(expenses);
 
   addForm.reset();
+  addCategory.value = cat; // keep the category picked, people often add several in a row
   // Default date to today after reset
   addDate.value = todayStr();
+  afterAdd(addForm, entry, "Expense", load, save);
   render();
 });
 
@@ -340,22 +398,15 @@ addForm.addEventListener("submit", (e) => {
 expenseBody.addEventListener("click", (e) => {
   const btn = e.target.closest(".del-btn");
   if (!btn) return;
-  const id = btn.dataset.id;
-  save(load().filter((x) => x.id !== id));
-  render();
+  deleteWithUndo(btn, btn.dataset.id, load, save, "Expense");
 });
 
 // ── Income CRUD ───────────────────────────────
 function renderIncome() {
   const all = loadIncomeEntries();
-  incomeTotalEl.textContent = fmt(all.reduce((s, e) => s + e.amount, 0));
+  Motion.money(incomeTotalEl, all.reduce((s, e) => s + e.amount, 0), fmt);
   if (all.length === 0) {
-    incomeBody.innerHTML = `
-      <tr>
-        <td colspan="5" class="px-4 py-6 text-center text-slate-400">
-          No income yet — add your pay, business takings or remittances.
-        </td>
-      </tr>`;
+    incomeBody.innerHTML = emptyRow(5, "No income yet. Add your pay, business takings or remittances.");
     return;
   }
   incomeBody.innerHTML = all
@@ -363,20 +414,17 @@ function renderIncome() {
     .sort((a, b) => (b.date > a.date ? 1 : -1))
     .map(
       (e) => `
-    <tr class="border-t border-slate-800 hover:bg-slate-800/30">
-      <td class="px-4 py-2 whitespace-nowrap">${e.date}</td>
-      <td class="px-4 py-2">${escHtml(e.description)}</td>
-      <td class="px-4 py-2 hidden sm:table-cell">${escHtml(e.category || "")}</td>
-      <td class="px-4 py-2 text-right text-emerald-400 whitespace-nowrap">${fmt(e.amount)}</td>
-      <td class="px-4 py-2 text-right">
-        <button data-iid="${e.id}"
-          class="del-income-btn text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-3 py-1 rounded-lg">
-          Delete
-        </button>
-      </td>
+    <tr class="border-t border-slate-800" data-row-id="${e.id}">
+      <td class="px-4 py-2.5 whitespace-nowrap text-slate-400 hidden sm:table-cell">${fmtDate(e.date)}</td>
+      <td class="px-4 py-2.5">${escHtml(e.description)}
+        <span class="sm:hidden block text-xs text-slate-400">${escHtml(e.category || "")} · ${fmtDate(e.date)}</span></td>
+      <td class="px-4 py-2.5 hidden sm:table-cell"><span class="chip">${escHtml(e.category || "")}</span></td>
+      <td class="px-4 py-2.5 text-right money font-semibold text-emerald-400 whitespace-nowrap">+${fmt(e.amount)}</td>
+      <td class="px-2 py-2.5 text-right">${delBtn("del-income-btn", "data-iid", e.id)}</td>
     </tr>`
     )
     .join("");
+  Motion.revealNew(incomeBody);
 }
 
 addIncomeForm.addEventListener("submit", (e) => {
@@ -384,10 +432,13 @@ addIncomeForm.addEventListener("submit", (e) => {
   const desc   = incomeDesc.value.trim() || incomeSource.value;
   const amount = parseFloat(incomeAmount.value);
   const date   = incomeDate.value;
-  if (!amount || amount <= 0 || !date) return alert("Please enter an amount and date.");
+  if (!(amount > 0) || !date)
+    return Motion.invalid(addIncomeForm, [!(amount > 0) && incomeAmount, !date && incomeDate]);
+  const entry = { id: genId(), description: desc, amount: Math.round(amount * 100) / 100, date, category: incomeSource.value };
   const entries = loadIncomeEntries();
-  entries.push({ id: genId(), description: desc, amount: Math.round(amount * 100) / 100, date, category: incomeSource.value });
+  entries.push(entry);
   saveIncomeEntries(entries);
+  afterAdd(addIncomeForm, entry, "Income", loadIncomeEntries, saveIncomeEntries);
   const keepSource = incomeSource.value;
   addIncomeForm.reset();
   incomeSource.value = keepSource;
@@ -398,8 +449,7 @@ addIncomeForm.addEventListener("submit", (e) => {
 incomeBody.addEventListener("click", (e) => {
   const btn = e.target.closest(".del-income-btn");
   if (!btn) return;
-  saveIncomeEntries(loadIncomeEntries().filter((x) => x.id !== btn.dataset.iid));
-  render();
+  deleteWithUndo(btn, btn.dataset.iid, loadIncomeEntries, saveIncomeEntries, "Income");
 });
 
 // ── Monthly summary + category budgets ────────
@@ -413,12 +463,25 @@ function renderMonthSummary() {
   const saved    = loadSavings().filter(inMonth).reduce((s, e) => s + e.amount, 0);
   const left     = income - spent - saved;
 
-  document.getElementById("sumIncome").textContent   = fmt(income);
-  document.getElementById("sumExpenses").textContent = fmt(spent);
-  document.getElementById("sumSavings").textContent  = fmt(saved);
+  Motion.money(document.getElementById("sumIncome"), income, fmt);
+  Motion.money(document.getElementById("sumExpenses"), spent, fmt);
+  Motion.money(document.getElementById("sumSavings"), saved, fmt);
   const leftEl = document.getElementById("sumLeft");
-  leftEl.textContent = fmt(left);
-  leftEl.className = "text-lg font-semibold " + (left < 0 ? "text-rose-400" : "text-slate-100");
+  Motion.money(leftEl, left, fmt);
+  leftEl.classList.toggle("text-rose-200", left < 0);
+
+  // Hero meter: share of this month's money still free to spend.
+  const meter = document.getElementById("leftMeter");
+  const note  = document.getElementById("leftNote");
+  if (meter && note) {
+    const pctLeft = income > 0 ? Math.max(0, Math.min(100, (left / income) * 100)) : 0;
+    requestAnimationFrame(() => (meter.style.width = pctLeft.toFixed(1) + "%"));
+    note.textContent = income <= 0
+      ? "Add your pay under Income to see what's left."
+      : left < 0
+        ? `You've gone ${fmt(-left)} over what came in this month.`
+        : `${Math.round(pctLeft)}% of ${fmt(income)} still free to spend.`;
+  }
 
   // Budgets
   const budgets = loadBudgets();
@@ -431,22 +494,25 @@ function renderMonthSummary() {
       const limit = budgets[c];
       const pct = Math.min(100, Math.round((used / limit) * 100));
       const over = used > limit;
-      const bar = over ? "bg-rose-500" : pct >= 80 ? "bg-amber-400" : "bg-emerald-500";
+      const bar = over ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500";
       const note = over ? `${fmt(used - limit)} over` : `${fmt(limit - used)} left`;
       return `
       <div>
-        <div class="flex justify-between text-xs mb-1">
-          <span class="text-slate-300">${escHtml(c)}</span>
-          <span class="${over ? "text-rose-400" : "text-slate-400"}">${fmt(used)} of ${fmt(limit)} · ${note}</span>
+        <div class="flex justify-between gap-2 text-sm mb-1.5">
+          <span class="font-medium">${escHtml(c)}</span>
+          <span class="money text-xs ${over ? "text-rose-400 font-semibold" : "text-slate-400"}">${fmt(used)} of ${fmt(limit)} · ${note}</span>
         </div>
-        <div class="h-2 rounded-full bg-slate-800 overflow-hidden">
-          <div class="h-full ${bar}" style="width:${pct}%"></div>
+        <div class="bar-track ${over ? "bar-over" : ""}" role="progressbar" aria-label="${escHtml(c)} budget used"
+          aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+          <div class="bar-fill ${bar}" data-key="${escHtml(month + "|" + c)}" data-pct="${pct}"></div>
         </div>
       </div>`;
     });
-  document.getElementById("budgetProgress").innerHTML = rows.length
-    ? `<h3 class="text-sm font-semibold text-slate-300">Budgets</h3>${rows.join("")}`
-    : `<p class="text-xs text-slate-500">Tip: set a monthly budget for a category under Manage Categories to see how much is left.</p>`;
+  const budgetEl = document.getElementById("budgetProgress");
+  budgetEl.innerHTML = rows.length
+    ? rows.join("")
+    : `<p class="text-sm text-slate-400">Set a monthly budget for a category in Settings to see how much is left.</p>`;
+  Motion.bars(budgetEl);
 }
 
 summaryMonth.addEventListener("change", renderMonthSummary);
@@ -455,33 +521,24 @@ summaryMonth.addEventListener("change", renderMonthSummary);
 function renderSavings() {
   const all = loadSavings();
   const total = all.reduce((s, e) => s + e.amount, 0);
-  savingsTotalEl.textContent = fmt(total);
+  Motion.money(savingsTotalEl, total, fmt);
 
   if (all.length === 0) {
-    savingsTableBody.innerHTML = `
-      <tr>
-        <td colspan="4" class="px-4 py-6 text-center text-slate-400">
-          No savings yet — start building your fund!
-        </td>
-      </tr>`;
+    savingsTableBody.innerHTML = emptyRow(4, "No savings yet. Start building your fund!");
   } else {
     savingsTableBody.innerHTML = all
       .sort((a, b) => (b.date > a.date ? 1 : -1))
       .map(
         (e) => `
-      <tr class="border-t border-slate-800 hover:bg-slate-800/30">
-        <td class="px-4 py-2">${e.date}</td>
-        <td class="px-4 py-2">${escHtml(e.description)}</td>
-        <td class="px-4 py-2 text-right text-emerald-400">${fmt(e.amount)}</td>
-        <td class="px-4 py-2 text-right">
-          <button data-sid="${e.id}"
-            class="del-savings-btn text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-3 py-1 rounded-lg">
-            Delete
-          </button>
-        </td>
+      <tr class="border-t border-slate-800" data-row-id="${e.id}">
+        <td class="px-4 py-2.5 whitespace-nowrap text-slate-400">${fmtDate(e.date)}</td>
+        <td class="px-4 py-2.5">${escHtml(e.description)}</td>
+        <td class="px-4 py-2.5 text-right money font-semibold text-emerald-400 whitespace-nowrap">${fmt(e.amount)}</td>
+        <td class="px-2 py-2.5 text-right">${delBtn("del-savings-btn", "data-sid", e.id)}</td>
       </tr>`
       )
       .join("");
+    Motion.revealNew(savingsTableBody);
   }
 
   renderSavingsChart();
@@ -492,10 +549,13 @@ addSavingsForm.addEventListener("submit", (e) => {
   const desc   = savingsDescInput.value.trim();
   const amount = parseFloat(savingsAmtInput.value);
   const date   = savingsDateInput.value;
-  if (!desc || !amount || !date) return alert("Please fill in all fields.");
+  if (!desc || !(amount > 0) || !date)
+    return Motion.invalid(addSavingsForm, [!(amount > 0) && savingsAmtInput, !desc && savingsDescInput, !date && savingsDateInput]);
+  const entry = { id: genId(), description: desc, amount, date };
   const entries = loadSavings();
-  entries.push({ id: genId(), description: desc, amount, date });
+  entries.push(entry);
   saveSavings(entries);
+  afterAdd(addSavingsForm, entry, "Savings", loadSavings, saveSavings);
   addSavingsForm.reset();
   savingsDateInput.value = todayStr();
   render();
@@ -504,37 +564,31 @@ addSavingsForm.addEventListener("submit", (e) => {
 savingsTableBody.addEventListener("click", (e) => {
   const btn = e.target.closest(".del-savings-btn");
   if (!btn) return;
-  const id = btn.dataset.sid;
-  saveSavings(loadSavings().filter((x) => x.id !== id));
-  render();
+  deleteWithUndo(btn, btn.dataset.sid, loadSavings, saveSavings, "Savings entry");
 });
 
 // ── Account CRUD (MyCash, M-PAiSA, Other Banks) ──
 function renderAccountTable(key, bodyEl, totalEl, colorClass) {
   const all = loadAccount(key);
   const total = all.reduce((s, e) => s + e.amount, 0);
-  totalEl.textContent = fmt(total);
+  Motion.money(totalEl, total, fmt);
 
   if (all.length === 0) {
-    bodyEl.innerHTML = `<tr><td colspan="4" class="px-3 py-4 text-center text-slate-500 text-xs">No entries</td></tr>`;
+    bodyEl.innerHTML = `<tr><td colspan="4" class="px-3 py-5 text-center text-slate-400 text-xs">No entries yet</td></tr>`;
   } else {
     bodyEl.innerHTML = all
       .sort((a, b) => (b.date > a.date ? 1 : -1))
       .map(
         (e) => `
-      <tr class="border-t border-slate-800 hover:bg-slate-800/30">
-        <td class="px-3 py-1.5 text-xs">${e.date}</td>
-        <td class="px-3 py-1.5 text-xs">${escHtml(e.description)}</td>
-        <td class="px-3 py-1.5 text-right ${colorClass} text-xs">${fmt(e.amount)}</td>
-        <td class="px-3 py-1.5 text-right">
-          <button data-aid="${e.id}"
-            class="del-acct-btn text-rose-300 hover:text-rose-200 text-xs border border-rose-400/30 px-2 py-0.5 rounded-lg">
-            ✕
-          </button>
-        </td>
+      <tr class="border-t border-slate-800" data-row-id="${e.id}">
+        <td class="px-3 py-2 text-xs whitespace-nowrap text-slate-400">${fmtDate(e.date)}</td>
+        <td class="px-3 py-2 text-xs">${escHtml(e.description)}</td>
+        <td class="px-3 py-2 text-right money font-semibold ${colorClass} text-xs whitespace-nowrap">${fmt(e.amount)}</td>
+        <td class="px-1 py-1 text-right">${delBtn("del-acct-btn", "data-aid", e.id)}</td>
       </tr>`
       )
       .join("");
+    Motion.revealNew(bodyEl);
   }
 }
 
@@ -551,10 +605,13 @@ function setupAccountForm(formEl, descEl, amtEl, dateEl, key) {
     const desc   = descEl.value.trim();
     const amount = parseFloat(amtEl.value);
     const date   = dateEl.value;
-    if (!desc || !amount || !date) return alert("Please fill in all fields.");
+    if (!desc || !(amount > 0) || !date)
+      return Motion.invalid(formEl, [!(amount > 0) && amtEl, !date && dateEl, !desc && descEl]);
+    const entry = { id: genId(), description: desc, amount, date };
     const entries = loadAccount(key);
-    entries.push({ id: genId(), description: desc, amount, date });
+    entries.push(entry);
     saveAccount(key, entries);
+    afterAdd(formEl, entry, "Entry", () => loadAccount(key), (list) => saveAccount(key, list));
     formEl.reset();
     dateEl.value = todayStr();
     render();
@@ -570,9 +627,7 @@ function setupAccountDelete(bodyEl, key) {
   bodyEl.addEventListener("click", (e) => {
     const btn = e.target.closest(".del-acct-btn");
     if (!btn) return;
-    const id = btn.dataset.aid;
-    saveAccount(key, loadAccount(key).filter((x) => x.id !== id));
-    render();
+    deleteWithUndo(btn, btn.dataset.aid, () => loadAccount(key), (list) => saveAccount(key, list), "Entry");
   });
 }
 
@@ -598,7 +653,7 @@ filterReset.addEventListener("click", (e) => {
 exportCSV.addEventListener("click", (e) => {
   e.preventDefault();
   const rows = getFiltered();
-  if (!rows.length) return alert("Nothing to export.");
+  if (!rows.length) return Motion.toast("Nothing to export yet.", { kind: "warn" });
 
   const header = "Date,Description,Category,Amount\n";
   const csv = header + rows
@@ -618,10 +673,33 @@ exportCSV.addEventListener("click", (e) => {
 let catChart = null;
 let dayChart = null;
 
-const CHART_COLORS = [
-  "#38bdf8", "#f472b6", "#facc15", "#34d399",
-  "#a78bfa", "#fb923c", "#f87171", "#60a5fa",
-];
+/** Colours for charts, read from the active theme's CSS variables. */
+function chartTheme() {
+  const css = getComputedStyle(document.documentElement);
+  const c = (name, a = 1) => {
+    const v = css.getPropertyValue("--" + name).trim().split(/\s+/).join(",");
+    return a < 1 ? `rgba(${v},${a})` : `rgb(${v})`;
+  };
+  return {
+    palette: ["emerald-500", "rose-500", "amber-500", "sky-400", "violet-500", "cyan-500", "rose-300", "emerald-300"].map((n) => c(n)),
+    line: c("emerald-500"),
+    lineFill: c("emerald-500", 0.15),
+    accent: c("amber-500"),
+    accentFill: c("amber-500", 0.35),
+    tick: c("slate-400"),
+    grid: c("slate-700", 0.6),
+    legend: c("slate-300"),
+    card: c("slate-900"),
+  };
+}
+/** Shared Chart.js options: theme colours and motion that respects reduced-motion. */
+function chartBase(t) {
+  return {
+    maintainAspectRatio: false,
+    animation: Motion.reduced() ? false : { duration: 800, easing: "easeOutQuart" },
+    plugins: { legend: { labels: { color: t.legend, boxWidth: 12, padding: 12, usePointStyle: true } } },
+  };
+}
 
 function renderCharts(data) {
   // ── Category pie chart ──
@@ -632,6 +710,7 @@ function renderCharts(data) {
   const catLabels = Object.keys(catMap);
   const catValues = Object.values(catMap);
 
+  const t = chartTheme();
   if (catChart) catChart.destroy();
   catChart = new Chart(document.getElementById("catChart"), {
     type: "doughnut",
@@ -639,14 +718,16 @@ function renderCharts(data) {
       labels: catLabels,
       datasets: [{
         data: catValues,
-        backgroundColor: CHART_COLORS.slice(0, catLabels.length),
-        borderWidth: 0,
+        backgroundColor: catLabels.map((_, i) => t.palette[i % t.palette.length]),
+        borderColor: t.card,
+        borderWidth: 3,
+        hoverOffset: 8,
       }],
     },
     options: {
-      plugins: {
-        legend: { labels: { color: "#cbd5e1", boxWidth: 14, padding: 12 } },
-      },
+      ...chartBase(t),
+      cutout: "62%",
+      animation: Motion.reduced() ? false : { animateRotate: true, animateScale: true, duration: 900, easing: "easeOutQuart" },
     },
   });
 
@@ -662,29 +743,29 @@ function renderCharts(data) {
   dayChart = new Chart(document.getElementById("dayChart"), {
     type: "line",
     data: {
-      labels: dayLabels,
+      labels: dayLabels.map(fmtDate),
       datasets: [{
         label: "Spent",
         data: dayValues,
-        borderColor: "#38bdf8",
-        backgroundColor: "rgba(56,189,248,0.15)",
+        borderColor: t.line,
+        backgroundColor: t.lineFill,
         fill: true,
-        tension: 0.3,
-        pointRadius: 4,
-        pointBackgroundColor: "#38bdf8",
+        tension: 0.35,
+        pointRadius: 3,
+        pointHoverRadius: 6,
+        pointBackgroundColor: t.line,
       }],
     },
     options: {
+      ...chartBase(t),
+      plugins: { legend: { display: false } },
       scales: {
-        x: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
+        x: { ticks: { color: t.tick }, grid: { display: false } },
         y: {
           beginAtZero: true,
-          ticks: { color: "#94a3b8", callback: (v) => "FJ$" + v },
-          grid: { color: "#1e293b" },
+          ticks: { color: t.tick, callback: (v) => "FJ$" + v },
+          grid: { color: t.grid },
         },
-      },
-      plugins: {
-        legend: { labels: { color: "#cbd5e1" } },
       },
     },
   });
@@ -735,13 +816,20 @@ incomeForm.addEventListener("submit", (e) => {
   const period = payPeriod.value;
   const actual = actualPayInput.value ? parseFloat(actualPayInput.value) : null;
 
-  if (!rate || !hours) return alert("Please enter your hourly rate and hours per day.");
+  if (!rate || !hours)
+    return Motion.invalid(incomeForm, [!rate && hourlyRate, !hours && hoursPerDay]);
 
   saveIncome(rate, hours, period);
   // Save actual pay for the current month only
   const curKey = thisMonthStr();
   setActualPay(curKey, actual);
   refreshPaySummary();
+  Motion.success(incomeForm);
+  if (paySummary.classList.contains("hidden")) {
+    Motion.toast("Pay saved. Add an expense or savings to see your summary.");
+  } else {
+    Motion.replay(paySummary, "enter");
+  }
 });
 
 /** Recalculate and render the pay summary + savings projection using saved income & current expenses */
@@ -753,6 +841,7 @@ function refreshPaySummary() {
   // Only show when income is set AND there are expenses or savings
   if (!income || (allExpenses.length === 0 && allSavings.length === 0)) {
     paySummary.classList.add("hidden");
+    savingsProj.classList.add("hidden");
     return;
   }
 
@@ -1025,6 +1114,7 @@ function renderSavingsChart() {
   let cumul = 0;
   monthlyArr.forEach((v) => { cumul += v; cumulArr.push(Math.round(cumul * 100) / 100); });
 
+  const t = chartTheme();
   if (savingsChart) savingsChart.destroy();
   savingsChart = new Chart(document.getElementById("savingsChart"), {
     type: "bar",
@@ -1034,37 +1124,35 @@ function renderSavingsChart() {
         {
           label: "Monthly Saved",
           data: monthlyArr,
-          backgroundColor: "rgba(52,211,153,0.4)",
-          borderColor: "#34d399",
+          backgroundColor: t.accentFill,
+          borderColor: t.accent,
           borderWidth: 1,
-          borderRadius: 4,
+          borderRadius: 6,
           order: 2,
         },
         {
           label: "Cumulative Savings",
           data: cumulArr,
           type: "line",
-          borderColor: "#34d399",
-          backgroundColor: "rgba(52,211,153,0.1)",
+          borderColor: t.line,
+          backgroundColor: t.lineFill,
           fill: true,
-          tension: 0.3,
-          pointRadius: 4,
-          pointBackgroundColor: "#34d399",
+          tension: 0.35,
+          pointRadius: 3,
+          pointBackgroundColor: t.line,
           order: 1,
         },
       ],
     },
     options: {
+      ...chartBase(t),
       scales: {
-        x: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
+        x: { ticks: { color: t.tick }, grid: { display: false } },
         y: {
           beginAtZero: true,
-          ticks: { color: "#94a3b8", callback: (v) => "FJ$" + v },
-          grid: { color: "#1e293b" },
+          ticks: { color: t.tick, callback: (v) => "FJ$" + v },
+          grid: { color: t.grid },
         },
-      },
-      plugins: {
-        legend: { labels: { color: "#cbd5e1" } },
       },
     },
   });
@@ -1086,16 +1174,20 @@ categoryKind.addEventListener("change", renderCategories);
 
 addCatBtn.addEventListener("click", () => {
   const name = newCatInput.value.trim();
-  if (!name) return;
+  if (!name) return Motion.replay(newCatInput, "shake"), newCatInput.focus();
   const isIncome = categoryKind.value === "income";
   const cats = isIncome ? loadIncomeCategories() : loadCategories();
   if (cats.some((c) => c.toLowerCase() === name.toLowerCase())) {
-    return alert("Category already exists.");
+    Motion.replay(newCatInput, "shake");
+    return Motion.toast(`"${name}" is already a category.`, { kind: "warn" });
   }
   cats.push(name);
   isIncome ? saveIncomeCategories(cats) : saveCategories(cats);
   newCatInput.value = "";
   renderCategories();
+  const added = categoryList.lastElementChild;
+  if (added) { added.classList.add("row-new"); added.scrollIntoView({ block: "nearest", behavior: Motion.reduced() ? "auto" : "smooth" }); }
+  Motion.toast(`Added "${name}"`);
 });
 
 newCatInput.addEventListener("keydown", (e) => {
@@ -1106,15 +1198,18 @@ categoryList.addEventListener("click", (e) => {
   const btn = e.target.closest(".remove-cat");
   if (!btn) return;
   const catName = btn.dataset.cat;
-  if (categoryKind.value === "income") {
-    saveIncomeCategories(loadIncomeCategories().filter((c) => c !== catName));
-  } else {
-    saveCategories(loadCategories().filter((c) => c !== catName));
-    const budgets = loadBudgets();
-    if (catName in budgets) { delete budgets[catName]; saveBudgets(budgets); }
-  }
-  renderCategories();
-  render();
+  Motion.leave(btn.closest("li"), () => {
+    if (categoryKind.value === "income") {
+      saveIncomeCategories(loadIncomeCategories().filter((c) => c !== catName));
+    } else {
+      saveCategories(loadCategories().filter((c) => c !== catName));
+      const budgets = loadBudgets();
+      if (catName in budgets) { delete budgets[catName]; saveBudgets(budgets); }
+    }
+    renderCategories();
+    render();
+    Motion.toast(`Removed "${catName}"`);
+  });
 });
 
 categoryList.addEventListener("change", (e) => {
@@ -1126,6 +1221,7 @@ categoryList.addEventListener("change", (e) => {
   else delete budgets[input.dataset.cat];
   saveBudgets(budgets);
   renderMonthSummary();
+  Motion.toast(v > 0 ? `${input.dataset.cat} budget set to ${fmt(v)} a month` : `${input.dataset.cat} budget removed`);
 });
 
 // ── Init ──────────────────────────────────────

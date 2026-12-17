@@ -13,6 +13,14 @@ wallet balances (M-PAiSA, MyCash, banks) in Fijian dollars.
 - **Savings** and wallet/bank balances
 - **Sign-in and cloud backup** (optional) with Supabase, so a budget follows you across phones
 
+## Look and motion
+
+- Light ocean theme by default (sand, navy, lagoon green, coral, from the Figma screens); the
+  sun/moon button switches to dark and remembers the choice.
+- Tailwind colour names (`slate`, `emerald`, `rose`…) point at CSS variables in `style.css`, so
+  changing a theme means editing those variables only.
+- Animations respect the phone's "reduce motion" setting: values and states still update, without movement.
+
 ## Running it
 
 It's a static site, so open `index.html` or serve the folder:
@@ -40,8 +48,11 @@ which matters on shared phones.
 
 | File | What it does |
 | --- | --- |
-| `index.html` | Layout (Tailwind via CDN) |
+| `index.html` | Layout: Home, Spending, Income, Savings & wallets, Settings (Tailwind via CDN) |
+| `style.css` | Theme tokens (light "ocean" default, dark "night"), components and animations |
 | `main.js` | Budget logic, stored in `localStorage` |
+| `motion.js` | Animation helpers: count-up totals, progress fills, toasts with Undo, row enter/exit |
+| `ui.js` | Section navigation (bottom bar on phones, tabs on desktop), theme switch, + button |
 | `cloud.js` | Supabase sign-in and two-way sync of `localStorage` data |
 | `auth-ui.js` | Sign-in dialog, account button, sync status |
 | `config.js` | Supabase URL and publishable key |
