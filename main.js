@@ -285,8 +285,8 @@ function render() {
         (e) => `
       <tr class="border-t border-slate-800" data-row-id="${e.id}">
         <td class="px-4 py-2.5 whitespace-nowrap text-slate-400 hidden sm:table-cell">${fmtDate(e.date)}</td>
-        <td class="px-4 py-2.5">${escHtml(e.description)}
-          <span class="sm:hidden block text-xs text-slate-400">${escHtml(e.category)} · ${fmtDate(e.date)}</span></td>
+        <td class="px-4 py-2.5"><div class="rowmain">${catAvatar(e.category)}<div>${escHtml(e.description)}
+          <span class="sm:hidden block text-xs text-slate-400">${escHtml(e.category)} · ${fmtDate(e.date)}</span></div></div></td>
         <td class="px-4 py-2.5 hidden sm:table-cell"><span class="chip">${escHtml(e.category)}</span></td>
         <td class="px-4 py-2.5 text-right money font-semibold whitespace-nowrap">${fmt(e.amount)}</td>
         <td class="px-2 py-2.5 text-right">${delBtn("del-btn", "data-id", e.id)}</td>
@@ -417,8 +417,8 @@ function renderIncome() {
       (e) => `
     <tr class="border-t border-slate-800" data-row-id="${e.id}">
       <td class="px-4 py-2.5 whitespace-nowrap text-slate-400 hidden sm:table-cell">${fmtDate(e.date)}</td>
-      <td class="px-4 py-2.5">${escHtml(e.description)}
-        <span class="sm:hidden block text-xs text-slate-400">${escHtml(e.category || "")} · ${fmtDate(e.date)}</span></td>
+      <td class="px-4 py-2.5"><div class="rowmain">${catAvatar(e.category)}<div>${escHtml(e.description)}
+        <span class="sm:hidden block text-xs text-slate-400">${escHtml(e.category || "")} · ${fmtDate(e.date)}</span></div></div></td>
       <td class="px-4 py-2.5 hidden sm:table-cell"><span class="chip">${escHtml(e.category || "")}</span></td>
       <td class="px-4 py-2.5 text-right money font-semibold text-emerald-400 whitespace-nowrap">+${fmt(e.amount)}</td>
       <td class="px-2 py-2.5 text-right">${delBtn("del-income-btn", "data-iid", e.id)}</td>
@@ -454,6 +454,12 @@ incomeBody.addEventListener("click", (e) => {
 });
 
 // ── This pay period (Home hero + step-by-step working) ──
+/** Whole days from one YYYY-MM-DD to another. */
+function isoDayDiff(a, b) {
+  const t = (s) => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((t(b) - t(a)) / 86400000);
+}
+
 function shortDate(iso) {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("en-FJ", { day: "numeric", month: "short" });
@@ -470,6 +476,9 @@ function renderPeriod() {
     document.getElementById("fnPerDay").textContent = "Tap Edit pay and enter your fortnightly pay.";
     document.getElementById("fnDates").textContent = "";
     document.getElementById("fnMeter").style.width = "0%";
+    setRing(0);
+    document.getElementById("fnPayday").textContent = "";
+    document.getElementById("fnFoldSub").textContent = "";
     steps.innerHTML = `<li class="text-slate-400">Your fortnight's working shows here once your pay is set.</li>`;
     document.getElementById("fnFnpf").textContent = "";
     document.getElementById("fnPeriodChip").textContent = "";
@@ -496,6 +505,11 @@ function renderPeriod() {
     `${shortDate(p.start)} – ${shortDate(p.end)} · next payday ${shortDate(p.next)}` + (r.leftPct != null ? ` · ${Math.max(0, r.leftPct)}% left` : "");
   const meterPct = r.totalIn > 0 ? Math.max(0, Math.min(100, (r.left / r.totalIn) * 100)) : 0;
   requestAnimationFrame(() => (document.getElementById("fnMeter").style.width = meterPct.toFixed(1) + "%"));
+  setRing(meterPct);
+  const toPay = isoDayDiff(todayStr(), p.next);
+  document.getElementById("fnPayday").innerHTML = `<span class="pulse"></span>` +
+    (toPay <= 0 ? "Payday today" : toPay === 1 ? "Payday tomorrow" : `Payday in ${toPay} days`);
+  document.getElementById("fnFoldSub").textContent = `${fmt(r.totalIn)} in, ${fmt(r.left)} left`;
   document.getElementById("fnPeriodChip").textContent = `${shortDate(p.start)} – ${shortDate(p.end)}`;
 
   // Step-by-step working with a running total
@@ -526,6 +540,33 @@ function renderPeriod() {
   };
 }
 
+/** Hero ring gauge: share of this period's money still left (0–100). */
+function setRing(pct) {
+  const ring = document.getElementById("fnRing");
+  const label = document.getElementById("fnRingPct");
+  if (!ring) return;
+  const v = Math.max(0, Math.min(100, pct));
+  requestAnimationFrame(() => ring.setAttribute("stroke-dashoffset", String(100 - v)));
+  ring.classList.toggle("is-good", v >= 40);
+  label.textContent = Math.round(v) + "%";
+}
+
+/** A coloured emoji avatar for a category, so lists scan at a glance. */
+const CAT_ICONS = {
+  food: "🍲", groceries: "🛒", transport: "🚌", bus: "🚌", fuel: "⛽", rent: "🏠", housing: "🏠",
+  utilities: "💡", power: "💡", water: "🚰", phone: "📱", internet: "📶", data: "📶",
+  soli: "⛪", church: "⛪", family: "👨‍👩‍👧", school: "🎒", education: "🎒", health: "🩺",
+  medical: "🩺", kava: "🥥", yaqona: "🥥", clothing: "👕", entertainment: "🎉", savings: "🐷",
+  wages: "💼", salary: "💼", remittance: "✈️", business: "🏪", market: "🥭", gift: "🎁", other: "🧾",
+};
+function catAvatar(cat) {
+  const k = String(cat || "").toLowerCase();
+  const key = Object.keys(CAT_ICONS).find((w) => k.includes(w));
+  let hue = 0;
+  for (const ch of k) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
+  return `<span class="avatar" style="--h:${hue}" aria-hidden="true">${key ? CAT_ICONS[key] : escHtml((cat || "?").charAt(0).toUpperCase())}</span>`;
+}
+
 // ── Monthly summary + category budgets ────────
 function renderMonthSummary() {
   const month = summaryMonth.value || thisMonthStr();
@@ -554,6 +595,19 @@ function renderMonthSummary() {
   Motion.money(leftEl, left, fmt);
   leftEl.classList.toggle("text-rose-400", left < 0);
 
+  // Money-flow bar: how this month's money split between spent, saved and left.
+  const flow = document.getElementById("flowBar");
+  if (flow) {
+    const used = Finance.currency(saved).add(aside).value;
+    const whole = Math.max(income, spent + used, 0.01);
+    const w = { spent: spent / whole, saved: used / whole, left: Math.max(0, left) / whole };
+    flow.querySelectorAll(".flow-seg").forEach((s) => {
+      const pct = (w[s.dataset.k] * 100).toFixed(1) + "%";
+      requestAnimationFrame(() => requestAnimationFrame(() => (s.style.width = pct)));
+    });
+    flow.setAttribute("aria-label", `Spent ${fmt(spent)}, saved ${fmt(used)}, left ${fmt(Math.max(0, left))}`);
+  }
+
   const note = document.getElementById("leftNote");
   if (note) {
     const p = Finance.pct(left, income);
@@ -574,14 +628,18 @@ function renderMonthSummary() {
       const bar = over ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500";
       const note = over ? `${fmt(used - limit)} over` : `${fmt(limit - used)} left`;
       return `
-      <div>
+      <div class="flex items-center gap-3">
+        ${catAvatar(c)}
+        <div class="flex-1 min-w-0">
         <div class="flex justify-between gap-2 text-sm mb-1.5">
-          <span class="font-medium">${escHtml(c)}</span>
-          <span class="money text-xs ${over ? "text-rose-400 font-semibold" : "text-slate-400"}">${fmt(used)} of ${fmt(limit)} · ${Math.round((used / limit) * 100)}% · ${note}</span>
+          <span class="font-semibold">${escHtml(c)}</span>
+          <span class="money text-sm font-semibold ${over ? "text-rose-400" : ""}">${note}</span>
         </div>
         <div class="bar-track ${over ? "bar-over" : ""}" role="progressbar" aria-label="${escHtml(c)} budget used"
           aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
           <div class="bar-fill ${bar}" data-key="${escHtml(month + "|" + c)}" data-pct="${pct}"></div>
+        </div>
+        <div class="money text-xs text-slate-400 mt-1">${fmt(used)} of ${fmt(limit)} · ${Math.round((used / limit) * 100)}%</div>
         </div>
       </div>`;
     });

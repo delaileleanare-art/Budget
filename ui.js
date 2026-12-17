@@ -14,6 +14,7 @@
   const indicator = tabsEl && tabsEl.querySelector(".tab-indicator");
   const fab = document.getElementById("fab");
   let current = null;
+  const TITLES = { home: "Budget", spend: "Spending", income: "Income", save: "Savings & wallets", more: "Settings" };
 
   function moveIndicator() {
     if (!indicator) return;
@@ -43,6 +44,11 @@
     });
     navButtons.forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
     moveIndicator();
+    // Mobile: slide the nav highlight and show the section name in the top bar.
+    const bar = document.querySelector(".bottomnav [role=tablist]");
+    if (bar) bar.style.setProperty("--i", VIEWS.indexOf(view));
+    const title = document.getElementById("pageTitle");
+    if (title) title.textContent = TITLES[view];
 
     // The + button adds an expense; hide it where the expense form is already on screen.
     if (fab) fab.classList.toggle("is-hidden", view === "spend" || view === "more");

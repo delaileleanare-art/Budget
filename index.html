@@ -20,7 +20,7 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="style.css" />
 
     <!-- Tailwind CDN. Colour names point at the theme variables in style.css,
@@ -53,7 +53,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   </head>
-  <body class="min-h-full pb-24 lg:pb-10">
+  <body class="min-h-full pb-32 lg:pb-10">
     <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 btn btn-soft">Skip to content</a>
 
     <!-- ── Top bar ── -->
@@ -68,7 +68,7 @@
             </svg>
           </div>
           <div>
-            <h1 class="text-lg font-bold leading-tight tracking-tight">Budget</h1>
+            <h1 id="pageTitle" class="display text-lg font-bold leading-tight tracking-tight">Budget</h1>
             <p class="text-xs text-slate-400"><span id="greeting">Bula!</span> All amounts in FJD</p>
           </div>
         </div>
@@ -101,18 +101,46 @@
       <section class="view space-y-4" data-view-panel="home" aria-label="Home">
 
         <!-- This pay period -->
-        <div class="hero p-5 enter">
-          <div class="relative z-10">
+        <div class="hero enter">
+          <div class="hero-pattern" aria-hidden="true"></div>
+          <div class="relative z-10 p-5 pb-4">
             <div class="flex items-center justify-between gap-3">
-              <h2 id="fnTitle" class="text-sm font-medium text-white/80">Left to spend this fortnight</h2>
+              <span id="fnPayday" class="hero-pill"></span>
               <button id="editPayBtn" type="button" class="btn btn-sm !bg-white/15 !text-white !border-white/25 hover:!bg-white/25">Edit pay</button>
             </div>
-            <div id="fnLeft" class="money mt-1 text-4xl font-extrabold tracking-tight">FJ$0.00</div>
-            <p id="fnPerDay" class="mt-1 text-sm font-semibold text-white/90"></p>
-            <div class="mt-4 h-2 rounded-full bg-white/15 overflow-hidden" aria-hidden="true">
+            <div class="mt-4 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <h2 id="fnTitle" class="text-sm font-medium text-white/80">Left to spend this fortnight</h2>
+                <div id="fnLeft" class="money display hero-amount">FJ$0.00</div>
+                <p id="fnPerDay" class="mt-1 text-sm font-semibold text-white/90"></p>
+              </div>
+              <div class="gauge" aria-hidden="true">
+                <svg viewBox="0 0 120 120">
+                  <circle class="gauge-track" cx="60" cy="60" r="52" />
+                  <circle id="fnRing" class="gauge-fill" cx="60" cy="60" r="52" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" />
+                </svg>
+                <div class="gauge-label"><span id="fnRingPct" class="display">0%</span><small>left</small></div>
+              </div>
+            </div>
+            <div class="mt-4 h-1.5 rounded-full bg-white/15 overflow-hidden" aria-hidden="true">
               <div id="fnMeter" class="h-full rounded-full bg-white/85" style="width:0%; transition: width 900ms var(--ease-out)"></div>
             </div>
             <p id="fnDates" class="mt-2 text-xs text-white/75"></p>
+          </div>
+          <!-- Quick actions -->
+          <div class="hero-actions relative z-10">
+            <button class="hact" data-goto="spend" data-focus="addAmount">
+              <span class="hact-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg></span>Spend
+            </button>
+            <button class="hact" data-goto="income" data-focus="incomeAmount">
+              <span class="hact-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>Income
+            </button>
+            <button class="hact" data-goto="save" data-focus="savingsAmount">
+              <span class="hact-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7h-1.5A5.5 5.5 0 0 0 7 9H5a2 2 0 0 0 0 4h.5A7 7 0 0 0 9 18v2h3v-1.5h2V20h3v-2.5a6 6 0 0 0 2-4.5V7z"/></svg></span>Save
+            </button>
+            <button class="hact is-soon" type="button" data-soon>
+              <span class="hact-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></span>Send<em>soon</em>
+            </button>
           </div>
         </div>
 
@@ -126,20 +154,31 @@
         </div>
 
         <!-- How it's worked out -->
-        <div class="card p-4 enter enter-1">
-          <div class="flex items-center justify-between mb-2">
-            <h2 class="card-title">How it's worked out</h2>
-            <span id="fnPeriodChip" class="chip"></span>
+        <details id="workingCard" class="card fold enter enter-1">
+          <summary class="fold-head p-4">
+            <span>
+              <span class="card-title block">How it's worked out</span>
+              <span id="fnFoldSub" class="card-sub"></span>
+            </span>
+            <span class="flex items-center gap-2"><span id="fnPeriodChip" class="chip"></span>
+              <svg class="fold-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+          </summary>
+          <div class="px-4 pb-4">
+            <ol id="fnSteps" class="text-sm"></ol>
+            <p id="fnFnpf" class="mt-3 text-xs text-slate-400"></p>
           </div>
-          <ol id="fnSteps" class="text-sm"></ol>
-          <p id="fnFnpf" class="mt-3 text-xs text-slate-400"></p>
-        </div>
+        </details>
 
         <!-- This month -->
         <div class="card p-4 enter enter-2">
           <div class="flex items-center justify-between gap-3 mb-3">
             <h2 class="card-title">This month</h2>
             <input id="summaryMonth" type="month" class="field !w-auto !py-1.5 text-sm" aria-label="Month" />
+          </div>
+          <div id="flowBar" class="flow" role="img" aria-label="Where this month's money went">
+            <span class="flow-seg bg-rose-500" data-k="spent"></span>
+            <span class="flow-seg bg-amber-500" data-k="saved"></span>
+            <span class="flow-seg bg-sky-400" data-k="left"></span>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div class="stat">
@@ -163,30 +202,6 @@
               <div id="leftNote" class="text-[11px] text-slate-400 mt-0.5"></div>
             </div>
           </div>
-        </div>
-
-        <!-- Quick actions -->
-        <div class="grid grid-cols-4 gap-2 enter enter-2">
-          <button class="quick btn btn-soft flex-col !gap-1 !py-3 text-xs" data-goto="spend" data-focus="addAmount">
-            <span class="grid place-items-center w-9 h-9 rounded-xl bg-rose-500/15 text-rose-400">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            </span>Expense
-          </button>
-          <button class="quick btn btn-soft flex-col !gap-1 !py-3 text-xs" data-goto="income" data-focus="incomeAmount">
-            <span class="grid place-items-center w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-            </span>Income
-          </button>
-          <button class="quick btn btn-soft flex-col !gap-1 !py-3 text-xs" data-goto="save" data-focus="savingsAmount">
-            <span class="grid place-items-center w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7h-1.5A5.5 5.5 0 0 0 7 9H5a2 2 0 0 0 0 4h.5A7 7 0 0 0 9 18v2h3v-1.5h2V20h3v-2.5a6 6 0 0 0 2-4.5V7z"/></svg>
-            </span>Save
-          </button>
-          <button class="quick btn btn-soft flex-col !gap-1 !py-3 text-xs opacity-70" type="button" data-soon>
-            <span class="grid place-items-center w-9 h-9 rounded-xl bg-sky-400/15 text-sky-400">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-            </span>Send · soon
-          </button>
         </div>
 
         <!-- Budgets -->
@@ -839,7 +854,8 @@
 
     <!-- Mobile bottom navigation -->
     <nav class="bottomnav fixed bottom-0 inset-x-0 z-40 lg:hidden" aria-label="Sections">
-      <div class="flex" role="tablist">
+      <div class="flex relative" role="tablist">
+        <span class="nav-blob" aria-hidden="true"></span>
         <button class="navbtn" role="tab" data-view="home" aria-selected="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
           Home
