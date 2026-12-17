@@ -64,7 +64,28 @@
   }
   function isPaySet(s) {
     if (!s) return false;
-    return payMode(s) === "net" ? Number(s.net) > 0 : Number(s.rate) > 0 && Number(s.hours) > 0;
+    return payMode(s) === "net" ? Number(s.net) > 0 : Number(s.rate) > 0 && periodHours(s) > 0;
+  }
+
+  /** Pay periods in a year: 26 fortnights or 52 weeks. */
+  function periodsPerYear(period) {
+    return period === "weekly" ? 52 : 26;
+  }
+
+  /**
+   * Hours paid per pay period. Default 80 a fortnight (8 hrs × 10 days) or 40 a week.
+   * Older saves stored hours a day (and days); those still work.
+   */
+  function periodHours(s) {
+    const period = s.period || "fortnightly";
+    if (Number(s.periodHours) > 0) return Number(s.periodHours);
+    if (Number(s.hours) > 0) return Number(s.hours) * daysPerPeriod(period, Number(s.days));
+    return period === "weekly" ? 40 : 80;
+  }
+
+  /** A per-period amount as a monthly amount: × 26 (or 52) for the year, ÷ 12. */
+  function perMonthFromPeriod(amount, period) {
+    return C(amount).multiply(periodsPerYear(period)).divide(12).value;
   }
 
   /** Expected pay for one pay period. */
@@ -76,11 +97,20 @@
       const gross = net.divide(1 - FNPF_RATE);
       return { mode: "net", days, daily: gross.divide(days).value, gross: gross.value, fnpf: gross.subtract(net).value, net: net.value };
     }
-    const daily = C(s.rate).multiply(s.hours);
-    const gross = C(s.rate).multiply(s.hours * days); // rate × total hours, rounded once
+    const hrs = periodHours(s);
+    const gross = C(s.rate).multiply(hrs); // rate × hours in the period, rounded once
     const fnpf = gross.multiply(FNPF_RATE);
     const net = gross.subtract(fnpf);
-    return { mode: "hourly", days, daily: daily.value, gross: gross.value, fnpf: fnpf.value, net: net.value };
+    return { mode: "hourly", days, hours: hrs, daily: gross.divide(days).value, gross: gross.value, fnpf: fnpf.value, net: net.value };
+  }
+
+  /** One pay period scaled to a year (× 26 fortnights or × 52 weeks) and to a month (year ÷ 12). */
+  function yearly(s) {
+    const p = payPeriod(s);
+    const n = periodsPerYear(s.period || "fortnightly");
+    const y = { gross: C(p.gross).multiply(n).value, fnpf: C(p.fnpf).multiply(n).value, net: C(p.net).multiply(n).value };
+    const m = { gross: C(y.gross).divide(12).value, fnpf: C(y.fnpf).divide(12).value, net: C(y.net).divide(12).value };
+    return { periods: n, period: p, year: y, month: m };
   }
 
   // ── Dates (local calendar days; never via toISOString, which is UTC) ──
@@ -128,7 +158,7 @@
    */
   function hoursCheck({ rate, hours, period }, actualNet) {
     const expected = payPeriod({ rate, hours, period });
-    const expectedHours = hours * expected.days;
+    const expectedHours = periodHours(arguments[0]);
     const actualGross = grossFromNet(actualNet).gross;
     const actualHours = rate > 0 ? actualGross / rate : 0;
     return {
@@ -158,7 +188,7 @@
     const married = family.status === "married";
     const partnerWorking = married && !!family.partnerWorking;
     const partnerPay = partnerWorking ? Math.max(0, Number(family.partnerPay) || 0) : 0;
-    const partnerMonthly = C(partnerPay).multiply(periodsPerMonth(family.partnerPeriod || "fortnightly")).value;
+    const partnerMonthly = perMonthFromPeriod(partnerPay, family.partnerPeriod || "fortnightly");
     const kids = Array.isArray(family.kids) ? family.kids : [];
     const children = kids.length;
     const adults = married ? 2 : 1;
@@ -236,12 +266,12 @@
   const monthKey = (y, m) => `${y}-${String(m + 1).padStart(2, "0")}`;
 
   /**
-   * Month-by-month money in and out from this month to December.
+   * Month-by-month money in and out for the next 12 months, starting this month.
    *
    * Money in for a month:
    *   - wages recorded under Income ("Wages / Salary") if there are any that month;
-   *   - otherwise the net pay typed for that month in the table, times pay periods in a month;
-   *   - otherwise the calculator's expected net pay, times pay periods in a month (estimate).
+   *   - otherwise the net pay typed for that month in the table, × 26 ÷ 12;
+   *   - otherwise your pay per fortnight × 26 fortnights ÷ 12 months (estimate).
    *   Other income recorded that month (remittances, business…) is added on top,
    *   and so is a working partner's pay from the Family profile.
    * Set aside: each family member's % of your own income (net pay + other income).
@@ -254,7 +284,9 @@
     const year = today.getFullYear();
     const curMonth = today.getMonth();
     const curKey = monthKey(year, curMonth);
-    const expectedNet = payPeriod(settings).net;
+    const yr = yearly(settings);
+    const cents = (v) => Math.round(v * 100);
+    const share = (total, i) => (Math.round((cents(total) * (i + 1)) / 12) - Math.round((cents(total) * i) / 12)) / 100;
 
     const byMonth = (list) => {
       const map = {};
@@ -283,21 +315,25 @@
 
     const rows = [];
     let cumulative = C(0);
-    for (let m = curMonth; m <= 11; m++) {
-      const key = monthKey(year, m);
+    for (let i = 0; i < 12; i++) {
+      const dt = new Date(year, curMonth + i, 1);
+      const m = dt.getMonth();
+      const key = monthKey(dt.getFullYear(), m);
       const inc = incByMonth[key] || [];
       const recordedWages = sum(inc.filter((e) => e.category === WAGE_CATEGORY));
       const otherIncome = sum(inc.filter((e) => e.category !== WAGE_CATEGORY));
       const override = Number(actualPayMap[key]) > 0 ? Number(actualPayMap[key]) : null;
 
-      let netPay, payFrom;
-      if (recordedWages > 0) { netPay = recordedWages; payFrom = "recorded"; }
-      // (otherwise: expected pay × paydays in this month, below)
-      const paydays = paydaysInMonth(settings, year, m);
-      if (recordedWages > 0) { /* set above */ }
-      else if (override != null) { netPay = C(override).multiply(paydays).value; payFrom = "typed"; }
-      else { netPay = C(expectedNet).multiply(paydays).value; payFrom = "estimate"; }
-      const { gross, fnpf } = grossFromNet(netPay);
+      let netPay, payFrom, gross, fnpf;
+      if (recordedWages > 0) {
+        netPay = recordedWages; payFrom = "recorded"; ({ gross, fnpf } = grossFromNet(netPay));
+      } else if (override != null) {
+        netPay = perMonthFromPeriod(override, settings.period); payFrom = "typed"; ({ gross, fnpf } = grossFromNet(netPay));
+      } else {
+        // pay per fortnight × 26 fortnights ÷ 12 months
+        // Split the year so 12 months add back to exactly 26 fortnights (no lost cents).
+        netPay = share(yr.year.net, i); gross = share(yr.year.gross, i); fnpf = share(yr.year.fnpf, i); payFrom = "estimate";
+      }
 
       const hasExpenses = !!expByMonth[key];
       const expEstimated = !hasExpenses && key !== curKey;
@@ -312,12 +348,11 @@
 
       rows.push({
         key,
-        label: `${MONTHS[m]} ${year}`,
+        label: `${MONTHS[m]} ${dt.getFullYear()}`,
         month: MONTHS[m],
         isCurrent: key === curKey,
         estimated: payFrom === "estimate" || expEstimated,
         payOverride: override,
-        paydays: recordedWages > 0 ? null : paydaysInMonth(settings, year, m),
         payFrom,
         gross, fnpf, netPay, otherIncome, partnerPay, totalIncome,
         cats, totalExp, leftOver,
@@ -328,8 +363,15 @@
         cumulative: cumulative.value,
       });
     }
-    return { catList, rows, household: home };
+    const tot = (k) => sum(rows.map((r) => r[k]));
+    const totals = {};
+    ["gross", "fnpf", "netPay", "otherIncome", "partnerPay", "totalIncome", "totalExp", "setAside", "leftOver"].forEach((k) => (totals[k] = tot(k)));
+    totals.cats = {};
+    catList.forEach((c) => (totals.cats[c] = sum(rows.map((r) => r.cats[c] || 0))));
+    totals.spentPct = pct(totals.totalExp, totals.totalIncome);
+    totals.leftPct = pct(totals.leftOver, totals.totalIncome);
+    return { catList, rows, totals, yearly: yr, household: home };
   }
 
-  return { FNPF_RATE, MONTHS, sum, pct, periodsPerMonth, periodLength, payMode, isPaySet, currentPeriod, paydaysInMonth, periodSummary, isoDay, parseDay, addDays, payPeriod, grossFromNet, hoursCheck, household, familyAllocations, perPerson, monthlyBreakdown, currency };
+  return { FNPF_RATE, MONTHS, sum, pct, periodsPerMonth, periodLength, payMode, isPaySet, currentPeriod, paydaysInMonth, periodsPerYear, periodHours, perMonthFromPeriod, yearly, periodSummary, isoDay, parseDay, addDays, payPeriod, grossFromNet, hoursCheck, household, familyAllocations, perPerson, monthlyBreakdown, currency };
 });

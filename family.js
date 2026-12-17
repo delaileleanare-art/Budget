@@ -43,7 +43,7 @@
     const recorded = Finance.sum(loadIncomeEntries().filter((e) => (e.date || "").startsWith(month)));
     if (recorded > 0) return { amount: recorded, note: "of this month's income so far" };
     const s = loadIncome();
-    if (s) return { amount: Finance.currency(Finance.payPeriod(s).net).multiply(Finance.periodsPerMonth(s.period)).value, note: "a month, from your pay calculator" };
+    if (s) return { amount: Finance.yearly(s).month.net, note: "a month, from your pay (× 26 ÷ 12)" };
     return { amount: 0, note: "" };
   }
 

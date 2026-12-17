@@ -22,8 +22,9 @@
       mode: mode(),
       net: parseFloat($("suNet").value) || 0,
       rate: parseFloat($("suRate").value) || 0,
-      hours: parseFloat($("suHours").value) || 0,
-      days: parseFloat($("suDays").value) || 0,
+      periodHours: parseFloat($("suHours").value) || (period() === "weekly" ? 40 : 80),
+      hours: 0,
+      days: 0,
       period: period(),
     };
   }
@@ -33,8 +34,7 @@
     modal.querySelectorAll("[data-su]").forEach((el) => (el.hidden = el.dataset.su !== m));
     const word = period() === "weekly" ? "week" : "fortnight";
     $("setupTitle").textContent = `Bula! What's your pay each ${word}?`;
-    const daysLabel = $("suDays").closest("label").querySelector(".field-label");
-    daysLabel.textContent = `Days / ${word}`;
+    $("suHoursLabel").textContent = `Hours each ${word}`;
     $("suPreview").innerHTML = payPreviewHtml(readPay()); // from main.js: gross → FNPF → take-home
   }
 
@@ -55,8 +55,7 @@
     modal.querySelector(`input[name="suMode"][value="${m}"]`).checked = true;
     $("suNet").value = s.net || "";
     $("suRate").value = s.rate || "";
-    $("suHours").value = s.hours || "";
-    $("suDays").value = s.days || (s.period === "weekly" ? 5 : 10);
+    $("suHours").value = Finance.periodHours(s);
     $("suWeekly").checked = s.period === "weekly";
     $("suPayday").value = s.payday || todayStr();
     $("suPayday").max = todayStr();
@@ -90,7 +89,7 @@
     e.preventDefault();
     const p = readPay();
     if (!Finance.isPaySet(p)) {
-      return Motion.invalid(steps[0], p.mode === "net" ? [$("suNet")] : [!p.rate && $("suRate"), !p.hours && $("suHours")]);
+      return Motion.invalid(steps[0], p.mode === "net" ? [$("suNet")] : [!p.rate && $("suRate")]);
     }
     go(1);
   });

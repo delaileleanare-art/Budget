@@ -47,7 +47,7 @@ test("monthly breakdown uses recorded wages, partner pay and this month's spendi
     ],
   });
   assert.equal(household.people, 4);
-  assert.equal(rows.length, 2); // Nov, Dec
+  assert.equal(rows.length, 12); // Nov 2026 → Oct 2027
   const nov = rows[0];
   assert.equal(nov.payFrom, "recorded");
   assert.equal(nov.netPay, 956.8);
@@ -61,7 +61,7 @@ test("monthly breakdown uses recorded wages, partner pay and this month's spendi
   assert.equal(nov.leftOver, 998.03);
   const dec = rows[1];
   assert.equal(dec.payFrom, "estimate");
-  assert.equal(dec.netPay, 1036.53); // 478.40 × 26/12
+  assert.ok(Math.abs(dec.netPay - 1036.53) <= 0.01); // 478.40 × 26 ÷ 12, cents spread over the year
   assert.equal(dec.totalExp, 200);   // average of earlier months
   assert.equal(dec.cumulative, F.sum([nov.leftOver, dec.leftOver]));
 });
@@ -131,4 +131,30 @@ test("fortnight summary: step by step to left per day", () => {
   assert.equal(r.left, 744.5);
   assert.equal(r.perDay, 93.06);
   assert.equal(F.sum(r.steps.map((s) => s.amount)), r.left);
+});
+
+test("hourly: rate × 80 hours a fortnight, × 26 for the year, ÷ 12 a month", () => {
+  const s = { mode: "hourly", rate: 7.5, period: "fortnightly" };
+  const p = F.payPeriod(s);
+  assert.equal(p.hours, 80);
+  assert.equal(p.gross, 600);
+  const y = F.yearly(s);
+  assert.equal(y.year.gross, 15600);
+  assert.equal(y.year.fnpf, 1248);
+  assert.equal(y.year.net, 14352);
+  assert.equal(y.month.gross, 1300);
+  assert.equal(y.month.net, 1196);
+  const { rows, totals } = F.monthlyBreakdown({ settings: s, today: new Date(2026, 11, 17) });
+  assert.equal(rows[0].label, "Dec 2026");
+  assert.equal(rows[0].gross, 1300);
+  assert.equal(rows[0].netPay, 1196);
+  assert.equal(rows[11].label, "Nov 2027");
+  assert.equal(totals.gross, 15600);
+  assert.equal(totals.netPay, 14352);
+  // 12 months add back to the exact year, even when a month isn't a round number
+  const t2 = F.monthlyBreakdown({ settings: { mode: "net", net: 478.4, period: "fortnightly" }, today: new Date(2026, 11, 17) }).totals;
+  assert.equal(t2.netPay, 12438.4);
+  // older saves with hours/day still work
+  assert.equal(F.payPeriod({ rate: 7.5, hours: 8, period: "fortnightly" }).gross, 600);
+  assert.equal(F.payPeriod({ mode: "hourly", rate: 7.5, periodHours: 76, period: "fortnightly" }).gross, 570);
 });

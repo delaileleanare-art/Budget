@@ -42,7 +42,7 @@ const exportCSV     = document.getElementById("exportCSV");
 // Income calculator refs
 const incomeForm     = document.getElementById("incomeForm");
 const hourlyRate     = document.getElementById("hourlyRate");
-const hoursPerDay    = document.getElementById("hoursPerDay");
+const hoursPerDay    = document.getElementById("periodHours"); // hours each pay period
 const payPeriod      = document.getElementById("payPeriod");
 const actualPayInput = document.getElementById("actualPay");
 const paySummary     = document.getElementById("paySummarySection");
@@ -902,7 +902,6 @@ function loadIncome() {
 }
 
 // ── "Your pay" form (Income tab) ──
-const payDaysInput = document.getElementById("daysPerPeriod");
 const netPayInput  = document.getElementById("netPay");
 const lastPayday   = document.getElementById("lastPayday");
 const payPreview   = document.getElementById("payPreview");
@@ -915,8 +914,9 @@ function readPayForm() {
     mode,
     net: parseFloat(netPayInput.value) || 0,
     rate: parseFloat(hourlyRate.value) || 0,
-    hours: parseFloat(hoursPerDay.value) || 0,
-    days: parseFloat(payDaysInput.value) || 0,
+    periodHours: parseFloat(hoursPerDay.value) || (payPeriod.value === "weekly" ? 40 : 80),
+    hours: 0,
+    days: 0,
     period: payPeriod.value,
     payday: lastPayday.value || "",
   };
@@ -928,9 +928,17 @@ function payPreviewHtml(settings) {
   const p = Finance.payPeriod(settings);
   const word = settings.period === "weekly" ? "week" : "fortnight";
   const line = (l, v, cls = "") => `<div class="flex justify-between"><span class="text-slate-400">${l}</span><span class="money font-semibold ${cls}">${v}</span></div>`;
-  return (settings.mode === "hourly" ? line(`${settings.rate ? fmt(settings.rate) : "?"}/hr × ${settings.hours} hrs × ${p.days} days`, fmt(p.gross)) : line("Gross pay (before FNPF)", fmt(p.gross)))
+  const y = Finance.yearly(settings);
+  const n = y.periods;
+  return (settings.mode === "hourly"
+      ? line(`${fmt(settings.rate)}/hr × ${p.hours} hrs`, fmt(p.gross) + ` a ${word}`)
+      : line("Gross pay (before FNPF)", fmt(p.gross) + ` a ${word}`))
     + line("FNPF 8%", "-" + fmt(p.fnpf), "text-rose-400")
-    + line(`Take-home each ${word}`, fmt(p.net), "text-emerald-400");
+    + line(`Take-home each ${word}`, fmt(p.net), "text-emerald-400")
+    + `<div class="border-t border-slate-700 mt-1 pt-1"></div>`
+    + line(`× ${n} = a year (gross)`, fmt(y.year.gross))
+    + line(`÷ 12 = a month (gross)`, fmt(y.month.gross))
+    + line(`Take-home a month`, fmt(y.month.net), "text-emerald-400");
 }
 
 function syncPayForm() {
@@ -938,7 +946,7 @@ function syncPayForm() {
   incomeForm.querySelectorAll("[data-mode]").forEach((el) => (el.hidden = el.dataset.mode !== mode));
   const word = payPeriod.value === "weekly" ? "week" : "fortnight";
   incomeForm.querySelectorAll("[data-period-word]").forEach((el) => (el.textContent = word));
-  payDaysInput.placeholder = payPeriod.value === "weekly" ? "5" : "10";
+  hoursPerDay.placeholder = payPeriod.value === "weekly" ? "40" : "80";
   payPreview.innerHTML = payPreviewHtml(readPayForm());
 }
 
@@ -948,8 +956,7 @@ function fillPayForm(s) {
   incomeForm.querySelector(`input[name="payMode"][value="${mode}"]`).checked = true;
   netPayInput.value  = s.net || "";
   hourlyRate.value   = s.rate || "";
-  hoursPerDay.value  = s.hours || "";
-  payDaysInput.value = s.days || "";
+  hoursPerDay.value  = Finance.isPaySet(s) && Finance.payMode(s) === "hourly" ? Finance.periodHours(s) : "";
   payPeriod.value    = s.period || "fortnightly";
   lastPayday.value   = s.payday || "";
   syncPayForm();
@@ -974,7 +981,7 @@ incomeForm.addEventListener("submit", (e) => {
   if (!Finance.isPaySet(pay)) {
     return Motion.invalid(incomeForm, pay.mode === "net"
       ? [netPayInput]
-      : [!pay.rate && hourlyRate, !pay.hours && hoursPerDay]);
+      : [!pay.rate && hourlyRate]);
   }
   if (!pay.payday) pay.payday = todayStr();
   saveIncome(pay);
@@ -1081,7 +1088,10 @@ function refreshPaySummary() {
 // ── Monthly breakdown table ───────────────────
 const MONTH_NAMES = Finance.MONTHS;
 
-function renderSavingsProjection({ catList, rows, household }) {
+function renderSavingsProjection({ catList, rows, totals, yearly, household }) {
+  const word = yearly.periods === 52 ? "week" : "fortnight";
+  document.getElementById("yearLine").textContent =
+    `Pay ${fmt(yearly.period.gross)} a ${word} × ${yearly.periods} = ${fmt(yearly.year.gross)} a year ÷ 12 = ${fmt(yearly.month.gross)} a month gross, ${fmt(yearly.month.net)} take-home after FNPF.`;
   const showPartner = household.partnerWorking;
   const showAside = household.shares.length > 0;
   const pctTag = (p) => (p == null ? "" : ` <span class="text-xs opacity-70">${p}%</span>`);
@@ -1126,6 +1136,24 @@ function renderSavingsProjection({ catList, rows, household }) {
       <td class="px-3 py-2 text-right money font-semibold ${r.leftOver >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmt(r.leftOver)}${pctTag(r.leftPct)}</td>
       <td class="px-3 py-2 text-right money font-bold ${r.cumulative >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmt(r.cumulative)}</td>
     </tr>`).join("");
+  // Totals row for the 12 months
+  const T = totals;
+  savingsBody.insertAdjacentHTML("beforeend", `
+    <tr class="border-t-2 border-slate-600 font-bold bg-slate-800/60">
+      <td class="px-3 py-2 sticky left-0 bg-slate-800 z-10 whitespace-nowrap">12 months</td>
+      <td class="px-3 py-2"></td>
+      <td class="px-3 py-2 text-right money">${fmt(T.gross)}</td>
+      <td class="px-3 py-2 text-right money text-rose-400">-${fmt(T.fnpf)}</td>
+      <td class="px-3 py-2 text-right money text-emerald-400">${fmt(T.netPay)}</td>
+      <td class="px-3 py-2 text-right money">${T.otherIncome ? fmt(T.otherIncome) : "—"}</td>
+      ${showPartner ? `<td class="px-3 py-2 text-right money">${fmt(T.partnerPay)}</td>` : ""}
+      <td class="px-3 py-2 text-right money">${fmt(T.totalIncome)}</td>
+      ${catList.map((c) => `<td class="px-3 py-2 text-right money">${T.cats[c] > 0 ? "-" + fmt(T.cats[c]) : "—"}</td>`).join("")}
+      <td class="px-3 py-2 text-right money text-rose-400">-${fmt(T.totalExp)}${pctTag(T.spentPct)}</td>
+      ${showAside ? `<td class="px-3 py-2 text-right money text-violet-400">-${fmt(T.setAside)}</td>` : ""}
+      <td class="px-3 py-2 text-right money ${T.leftOver >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmt(T.leftOver)}${pctTag(T.leftPct)}</td>
+      <td class="px-3 py-2"></td>
+    </tr>`);
   savingsProj.classList.remove("hidden");
 
   renderSavingsChart();
@@ -1534,7 +1562,7 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       // ══════════════════════════════════════════
       // 3. MONTHLY BREAKDOWN
       // ══════════════════════════════════════════
-      sectionTitle("Monthly Breakdown (till Dec)");
+      sectionTitle("Monthly Breakdown (next 12 months)");
 
       // Switch to landscape for the wide breakdown table
       pdf.addPage("a4", "landscape");
@@ -1543,7 +1571,7 @@ document.getElementById("exportPDF").addEventListener("click", () => {
       pdf.setFillColor(mid[0], mid[1], mid[2]);
       pdf.roundedRect(mx, y, lPageW - mx * 2, 8, 2, 2, "F");
       pdf.setFontSize(11); pdf.setFont("helvetica", "bold"); rr(brand);
-      pdf.text("Monthly Breakdown (till Dec)", mx + 3, y + 5.5);
+      pdf.text("Monthly Breakdown (next 12 months)", mx + 3, y + 5.5);
       y += 12;
 
       const catList = bd.catList;
@@ -1562,6 +1590,13 @@ document.getElementById("exportPDF").addEventListener("click", () => {
         ...(fam.shares.length ? ["-" + $(r.setAside)] : []),
         $(r.leftOver) + (r.leftPct != null ? " (" + r.leftPct + "%)" : ""),
         $(r.cumulative),
+      ]);
+      const T = bd.totals;
+      breakRows.push([
+        "12 months", "", $(T.gross), "-" + $(T.fnpf), $(T.netPay), T.otherIncome ? $(T.otherIncome) : "—",
+        ...(fam.partnerWorking ? [$(T.partnerPay)] : []), $(T.totalIncome),
+        ...catList.map((c) => (T.cats[c] > 0 ? "-" + $(T.cats[c]) : "—")),
+        "-" + $(T.totalExp), ...(fam.shares.length ? ["-" + $(T.setAside)] : []), $(T.leftOver), "",
       ]);
 
       pdf.autoTable({

@@ -379,6 +379,7 @@ body {
 .tbl { width: 100%; font-size: 0.875rem; }
 .tbl thead th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600;
   color: rgb(var(--slate-400)); background: rgb(var(--slate-800) / 0.8); }
+#savingsTable td, #savingsTable th { white-space: nowrap; }
 .tbl tbody tr { transition: background-color var(--dur-fast) ease; }
 .tbl tbody tr:hover { background: rgb(var(--slate-800) / 0.5); }
 
